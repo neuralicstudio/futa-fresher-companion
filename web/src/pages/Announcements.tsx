@@ -32,8 +32,9 @@ export default function Announcements() {
 
       <ul className="cards">
         {items.map((a) => (
-          <li key={a.id} className="card card--static">
-            <span className="card__title">{a.title}</span>
+          <li key={a.id} className="card">
+            <span className="scope">{a.scope}</span>
+            <span className="card__title card__lead">{a.title}</span>
             <span className="muted">{formatWhen(a.published_at)}</span>
             <p>{a.body}</p>
             <VerifiedMeta verification={a.verification} updatedAt={a.updated_at} />

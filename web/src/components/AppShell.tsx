@@ -1,5 +1,6 @@
 // Mobile-first shell: fixed header, scrolling content, bottom tab bar with big tap targets.
 import { Link, NavLink } from 'react-router-dom';
+import Emblem from './Emblem';
 import Icon, { type IconName } from './icons';
 
 const TABS: { to: string; label: string; icon: IconName }[] = [
@@ -15,7 +16,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     <div className="shell">
       <header className="shell__header">
         <Link to="/" className="shell__brand">
-          FUTA Companion
+          <Emblem />
+          <span className="shell__name">
+            <strong>FUTA Fresher Companion</strong>
+            <span>FUTA · Akure</span>
+          </span>
         </Link>
       </header>
       {children}

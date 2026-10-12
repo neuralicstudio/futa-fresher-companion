@@ -10,6 +10,13 @@ import type { Offline } from '../lib/useCollection';
 
 const readAllFaculties = (offline: Offline) => offline.listFaculties();
 
+/** Fall back to the first letters of the significant words when there is no short name. */
+function initials(name: string): string {
+  const words = name.replace(/^Sample\s+/i, '').split(/\s+/).filter(Boolean);
+  const picked = words.filter((w) => !/of|the|and/i.test(w)).slice(0, 2);
+  return (picked.length ? picked : words.slice(0, 2)).map((w) => w[0]).join('').toUpperCase();
+}
+
 export default function FacultyPage() {
   const { facultyId = '' } = useParams();
 
@@ -49,12 +56,14 @@ export default function FacultyPage() {
 
       <ul className="cards">
         {items.map((dept) => (
-          <li key={dept.id} className="card card--static">
-            <span className="card__title">{dept.name}</span>
-            {dept.short_name && <span className="muted">{dept.short_name}</span>}
-            {dept.hod_name && <span className="muted">HOD: {dept.hod_name}</span>}
-            {dept.office_location && <span className="muted">{dept.office_location}</span>}
-            <VerifiedMeta verification={dept.verification} updatedAt={dept.updated_at} />
+          <li key={dept.id} className="card card--row card--static">
+            <span className="tile tile--gold">{dept.short_name ?? initials(dept.name)}</span>
+            <span className="card__body">
+              <span className="card__title card__lead">{dept.name}</span>
+              {dept.hod_name && <span className="muted">HOD: {dept.hod_name}</span>}
+              {dept.office_location && <span className="muted">{dept.office_location}</span>}
+              <VerifiedMeta verification={dept.verification} updatedAt={dept.updated_at} />
+            </span>
           </li>
         ))}
       </ul>
