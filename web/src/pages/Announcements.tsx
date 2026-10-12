@@ -1,31 +1,45 @@
-import { useEffect, useState } from 'react';
-import { apiGet } from '../api/client';
+// Owner: Frontend. Read from the offline cache, newest first.
 import type { Announcement } from '../api/types';
+import { EmptyState, ErrorState, Loading, StaleNotice } from '../components/States';
+import VerifiedMeta from '../components/VerifiedMeta';
+import type { Offline } from '../lib/useCollection';
+import { useCollection } from '../lib/useCollection';
+
+const read = (offline: Offline) => offline.listAnnouncements();
+
+function formatWhen(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString();
+}
 
 export default function Announcements() {
-  const [items, setItems] = useState<Announcement[]>([]);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    apiGet<Announcement[]>('/announcements', { limit: 20 })
-      .then(setItems)
-      .catch((e: Error) => setError(e.message));
-  }, []);
+  const { items, state, stale, error, refresh } = useCollection<Announcement>('announcements', read);
 
   return (
     <>
       <h1>Announcements</h1>
-      {error && <p className="muted">Could not load: {error}</p>}
-      {items.map((a) => (
-        <article key={a.id}>
-          <h3>{a.title}</h3>
-          <p>{a.body}</p>
-          <small className="muted">
-            {a.verification.status}
-            {a.verification.source ? ` · ${a.verification.source}` : ''}
-          </small>
-        </article>
-      ))}
+      <p className="muted lead">Newest first, from the SUG and the university.</p>
+
+      {state === 'loading' && <Loading label="Loading announcements…" />}
+      {state === 'error' && error && <ErrorState message={error} onRetry={refresh} />}
+      {stale && <StaleNotice />}
+
+      {state === 'ready' && items.length === 0 && (
+        <EmptyState title="Nothing posted yet">
+          <p className="muted">Pull down on a slow connection to refresh.</p>
+        </EmptyState>
+      )}
+
+      <ul className="cards">
+        {items.map((a) => (
+          <li key={a.id} className="card card--static">
+            <span className="card__title">{a.title}</span>
+            <span className="muted">{formatWhen(a.published_at)}</span>
+            <p>{a.body}</p>
+            <VerifiedMeta verification={a.verification} updatedAt={a.updated_at} />
+          </li>
+        ))}
+      </ul>
     </>
   );
 }

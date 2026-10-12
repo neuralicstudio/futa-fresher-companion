@@ -1,5 +1,5 @@
 const BASE = (import.meta.env.VITE_API_URL ?? '') + '/api/v1';
-const USE_MOCKS = import.meta.env.VITE_USE_MOCKS === 'true';
+export const USE_MOCKS = import.meta.env.VITE_USE_MOCKS === 'true';
 const TOKEN_KEY = 'futa_token';
 
 export class ApiError extends Error {
@@ -30,6 +30,11 @@ function getToken(): string | null {
   }
 }
 
+/** True when we are holding a token, so a request to /auth/me is worth making. */
+export function hasToken(): boolean {
+  return getToken() !== null;
+}
+
 export async function request<T>(
   method: string,
   path: string,
@@ -37,7 +42,7 @@ export async function request<T>(
 ): Promise<T> {
   if (USE_MOCKS) {
     const { mockRequest } = await import('./mock');
-    return (await mockRequest(method, path, opts.query)) as T;
+    return (await mockRequest(method, path, opts.query, opts.body)) as T;
   }
 
   const params = new URLSearchParams();

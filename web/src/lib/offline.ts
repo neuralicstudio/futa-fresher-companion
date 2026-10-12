@@ -1,20 +1,29 @@
 // Offline cache (IndexedDB via Dexie). Loaded lazily from App.tsx to keep the first load small.
 import Dexie, { type Table } from 'dexie';
 import { apiGet } from '../api/client';
-import type { SyncResponse } from '../api/types';
+import type {
+  Announcement,
+  Building,
+  ClassRep,
+  Course,
+  Department,
+  Faculty,
+  Lecturer,
+  SyncResponse,
+  TimetableEntry,
+} from '../api/types';
 
-type Row = { id: string };
 type Meta = { key: string; value: string };
 
 class CompanionDB extends Dexie {
-  faculties!: Table<Row, string>;
-  departments!: Table<Row, string>;
-  lecturers!: Table<Row, string>;
-  courses!: Table<Row, string>;
-  class_reps!: Table<Row, string>;
-  buildings!: Table<Row, string>;
-  timetable_entries!: Table<Row, string>;
-  announcements!: Table<Row, string>;
+  faculties!: Table<Faculty, string>;
+  departments!: Table<Department, string>;
+  lecturers!: Table<Lecturer, string>;
+  courses!: Table<Course, string>;
+  class_reps!: Table<ClassRep, string>;
+  buildings!: Table<Building, string>;
+  timetable_entries!: Table<TimetableEntry, string>;
+  announcements!: Table<Announcement, string>;
   meta!: Table<Meta, string>;
 
   constructor() {
@@ -53,11 +62,54 @@ export async function syncReferenceData(): Promise<void> {
 
   await db.transaction('rw', [...COLLECTIONS.map((c) => db[c]), db.meta], async () => {
     for (const name of COLLECTIONS) {
-      if (data.full) await db[name].clear();
-      await db[name].bulkPut(data[name] as Row[]);
+      // The tables differ in shape but all are keyed by id, so one narrow type is enough.
+      const table = db[name] as Table<{ id: string }, string>;
+      if (data.full) await table.clear();
+      await table.bulkPut(data[name] as { id: string }[]);
       const gone = data.deleted[name];
-      if (gone?.length) await db[name].bulkDelete(gone);
+      if (gone?.length) await table.bulkDelete(gone);
     }
     await db.meta.put({ key: 'last_sync', value: data.server_time });
   });
+}
+
+// Reads. Screens always come through here so they work offline.
+
+let inflight: Promise<void> | null = null;
+
+/** Sync, but only one request at a time: the shell and the screens often need it together. */
+export function syncOnce(): Promise<void> {
+  inflight ??= syncReferenceData().finally(() => {
+    inflight = null;
+  });
+  return inflight;
+}
+
+const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+
+export async function listFaculties(): Promise<Faculty[]> {
+  return (await db.faculties.toArray()).sort(byName);
+}
+
+export async function listDepartments(facultyId?: string): Promise<Department[]> {
+  const rows = facultyId
+    ? await db.departments.where('faculty_id').equals(facultyId).toArray()
+    : await db.departments.toArray();
+  return rows.sort(byName);
+}
+
+export async function listAnnouncements(): Promise<Announcement[]> {
+  const rows = await db.announcements.toArray();
+  return rows.sort((a, b) => b.published_at.localeCompare(a.published_at));
+}
+
+export async function getFaculty(id: string): Promise<Faculty | undefined> {
+  return db.faculties.get(id);
+}
+
+export type CollectionName = (typeof COLLECTIONS)[number];
+
+/** True when we have nothing cached for this collection yet (empty-state vs stale-data). */
+export async function isCollectionEmpty(name: CollectionName): Promise<boolean> {
+  return (await db[name].count()) === 0;
 }
