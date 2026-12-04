@@ -96,6 +96,11 @@ export async function readFaculties(): Promise<Faculty[]> {
   return sortByName((await db.faculties.toArray()) as Faculty[]);
 }
 
+/** All saved campus buildings ordered by name. Reads the cache only. */
+export async function readBuildings(): Promise<Building[]> {
+  return sortByName((await db.buildings.toArray()) as Building[]);
+}
+
 /** One saved school, or undefined if it is not in the cache on this device. */
 export async function readFaculty(id: string): Promise<Faculty | undefined> {
   return (await db.faculties.get(id)) as Faculty | undefined;

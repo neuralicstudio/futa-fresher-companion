@@ -21,3 +21,11 @@ export function isCacheablePublicApi({ url }: { url: URL }): boolean {
     !url.pathname.startsWith(api + 'sync')
   );
 }
+
+/** Campus & Sabi map photos: cached progressively on demand instead of at install. */
+export function isMapPhotoRequest({ url }: { url: URL }): boolean {
+  return (
+    url.pathname.startsWith('/images/sabi/') ||
+    url.pathname.startsWith('/images/campus/')
+  );
+}

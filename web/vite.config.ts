@@ -2,7 +2,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { fillAppName, manifest } from './brand';
-import { isAnnouncementsRequest, isCacheablePublicApi } from './sw-matchers';
+import { isAnnouncementsRequest, isCacheablePublicApi, isMapPhotoRequest } from './sw-matchers';
 
 export default defineConfig({
   plugins: [
@@ -17,6 +17,15 @@ export default defineConfig({
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
+          {
+            // Campus & Sabi map photos: cache progressively on demand as the user explores.
+            urlPattern: isMapPhotoRequest,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'campus-map-photos',
+              expiration: { maxEntries: 120, maxAgeSeconds: 60 * 60 * 24 * 30 },
+            },
+          },
           {
             // Announcements: freshness matters most, fall back to cache when offline/slow.
             // The matchers come from sw-matchers.ts: Workbox copies them as text (see that file).

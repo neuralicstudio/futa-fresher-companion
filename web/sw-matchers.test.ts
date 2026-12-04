@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isAnnouncementsRequest, isCacheablePublicApi } from './sw-matchers';
+import { isAnnouncementsRequest, isCacheablePublicApi, isMapPhotoRequest } from './sw-matchers';
 
 // Workbox writes each matcher into dist/sw.js as text. Rebuilding it with new Function gives
 // the same text in an empty scope, so any outer variable it uses is undefined here, exactly
@@ -10,6 +10,7 @@ function detached<F extends (...args: never[]) => boolean>(matcher: F): F {
 
 const announcements = detached(isAnnouncementsRequest);
 const publicApi = detached(isCacheablePublicApi);
+const mapPhoto = detached(isMapPhotoRequest);
 
 function at(path: string): { url: URL } {
   return { url: new URL(path, 'https://app.test') };
@@ -57,5 +58,12 @@ describe('service worker matchers (run in an empty scope, like dist/sw.js)', () 
       expect(announcements(at(path))).toBe(isAnnouncementsRequest(at(path)));
       expect(publicApi(at(path))).toBe(isCacheablePublicApi(at(path)));
     }
+  });
+
+  it('matches campus and Sabi map photos for on-demand caching', () => {
+    expect(mapPhoto(at('/images/sabi/full/etf-2.webp'))).toBe(true);
+    expect(mapPhoto(at('/images/sabi/thumb/etf-2.webp'))).toBe(true);
+    expect(mapPhoto(at('/images/campus/gate.webp'))).toBe(true);
+    expect(mapPhoto(at('/icons/icon-192.png'))).toBe(false);
   });
 });
