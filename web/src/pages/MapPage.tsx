@@ -10,6 +10,17 @@ import PhotoExplorerDrawer, {
   computeNearbyPlaces,
 } from '../components/map/PhotoExplorerDrawer';
 import WalkPovStage from '../components/map/WalkPovStage';
+import VoiceGuideBar from '../components/map/VoiceGuideBar';
+import {
+  buildRouteSpeech,
+  buildStepSpeech,
+  isSpeechRecognitionSupported,
+  isSpeechSynthesisSupported,
+  pickBestVoiceCommand,
+  speakText,
+  startVoiceListening,
+  stopSpeaking,
+} from '../components/map/voiceNav';
 import {
   distanceMeters,
   findPhotoRoute,
@@ -82,6 +93,16 @@ export default function MapPage() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimeoutRef = useRef<number | null>(null);
   const watchIdRef = useRef<number | null>(null);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+
+  const voiceSupported = useMemo(() => isSpeechRecognitionSupported(), []);
+  const ttsSupported = useMemo(() => isSpeechSynthesisSupported(), []);
+  const [listening, setListening] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const [interimTranscript, setInterimTranscript] = useState('');
+  const [lastTranscript, setLastTranscript] = useState<string | null>(null);
+  const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
     if (toastTimeoutRef.current) {
@@ -93,6 +114,22 @@ export default function MapPage() {
     }, 2400);
   }, []);
 
+  const stopAudio = useCallback(() => {
+    stopSpeaking();
+    setSpeaking(false);
+  }, []);
+
+  const speakMessage = useCallback(
+    (text: string) => {
+      if (!ttsSupported || !text.trim()) return;
+      speakText(text, {
+        onStart: () => setSpeaking(true),
+        onEnd: () => setSpeaking(false),
+      });
+    },
+    [ttsSupported],
+  );
+
   useEffect(() => {
     return () => {
       if (toastTimeoutRef.current) {
@@ -101,6 +138,8 @@ export default function MapPage() {
       if (watchIdRef.current !== null && navigator.geolocation) {
         navigator.geolocation.clearWatch(watchIdRef.current);
       }
+      recognitionRef.current?.stop();
+      stopSpeaking();
     };
   }, []);
 
@@ -175,6 +214,16 @@ export default function MapPage() {
   routeResultRef.current = routeResult;
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
+  const selectedPlaceRef = useRef(selectedPlace);
+  selectedPlaceRef.current = selectedPlace;
+  const routeStartIdRef = useRef(routeStartId);
+  routeStartIdRef.current = routeStartId;
+  const viewModeRef = useRef(viewMode);
+  viewModeRef.current = viewMode;
+  const userLocationRef = useRef(userLocation);
+  userLocationRef.current = userLocation;
+  const voiceEnabledRef = useRef(voiceEnabled);
+  voiceEnabledRef.current = voiceEnabled;
 
   const routeNodeIds = useMemo(
     () => (routeResult ? routeResult.nodes.map((n) => n.id) : []),
@@ -396,6 +445,9 @@ export default function MapPage() {
             setSelectedId(nextNode.id);
             setShotIndex(0);
             showToast(`Reached ${nextNode.shortLabel}!`);
+            if (voiceEnabledRef.current) {
+              speakMessage(buildStepSpeech(nextNode, activeRoute));
+            }
           }
         }
       },
@@ -419,6 +471,229 @@ export default function MapPage() {
     setShotIndex(0);
     const dest = placeById.get(destId);
     showToast(`${label} → ${dest?.shortLabel ?? destId}`);
+  }
+
+  function handleSpeakRoute() {
+    if (!routeResult) return;
+    setVoiceEnabled(true);
+    speakMessage(buildRouteSpeech(routeResult));
+  }
+
+  function handleSpeakCurrentStep() {
+    setVoiceEnabled(true);
+    speakMessage(buildStepSpeech(selectedPlace, routeResult));
+  }
+
+  function handleToggleVoiceEnabled() {
+    if (voiceEnabled) {
+      setVoiceEnabled(false);
+      stopAudio();
+      showToast('Auto-Voice OFF');
+      return;
+    }
+    setVoiceEnabled(true);
+    showToast('Auto-Voice ON');
+    if (viewMode === 'pov') {
+      speakMessage(buildStepSpeech(selectedPlace, routeResult));
+    } else if (routeResult) {
+      speakMessage(buildRouteSpeech(routeResult));
+    }
+  }
+
+  function executeVoiceAlternatives(alternatives: string[]) {
+    const heard = alternatives[0]?.trim() ?? '';
+    if (heard) setLastTranscript(heard);
+
+    const cmd = pickBestVoiceCommand(alternatives, SABI_PLACES);
+    switch (cmd.kind) {
+      case 'route': {
+        const gpsNearest =
+          cmd.useCurrentLocation && userLocationRef.current
+            ? findNearestPlace(userLocationRef.current.lat, userLocationRef.current.lng)
+            : null;
+        const startId =
+          cmd.from?.id ?? gpsNearest?.id ?? routeStartIdRef.current ?? 'main-gate';
+        const computed = findPhotoRoute(startId, cmd.to.id, SABI_PLACES);
+        const startPlace = placeById.get(startId) ?? SABI_PLACES[0];
+
+        setRouteStartId(startId);
+        setRouteEndId(cmd.to.id);
+        setSelectedId(startId);
+        setShotIndex(0);
+        setVoiceEnabled(true);
+
+        if (cmd.openWalkMode) {
+          setDrawerOpen(false);
+          setViewMode('pov');
+        }
+
+        const routeLabel = computed
+          ? `${startPlace.shortLabel} → ${cmd.to.shortLabel} · ${formatWalkTime(computed.totalDistanceM)}`
+          : cmd.to.name;
+        setVoiceStatus(`Heard "${cmd.raw}" · ${routeLabel}`);
+        showToast(routeLabel);
+
+        const script =
+          cmd.openWalkMode || viewModeRef.current === 'pov'
+            ? buildStepSpeech(startPlace, computed)
+            : computed
+              ? buildRouteSpeech(computed)
+              : `Showing ${cmd.to.name}.`;
+        speakMessage(script);
+
+        if (cmd.useCurrentLocation && !userLocationRef.current && navigator.geolocation) {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              const here = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+              const nearest = findNearestPlace(here.lat, here.lng);
+              if (distanceMeters(here, nearest) <= 3000) {
+                setUserLocation(here);
+                setRouteStartId(nearest.id);
+                setSelectedId(nearest.id);
+                setShotIndex(0);
+                const refreshed = findPhotoRoute(nearest.id, cmd.to.id, SABI_PLACES);
+                if (refreshed) {
+                  setVoiceStatus(
+                    `GPS start: ${nearest.shortLabel} → ${cmd.to.shortLabel} · ${formatWalkTime(refreshed.totalDistanceM)}`,
+                  );
+                }
+              }
+            },
+            () => {},
+            { enableHighAccuracy: true, timeout: 6000, maximumAge: 30000 },
+          );
+        }
+        break;
+      }
+
+      case 'next-step':
+      case 'prev-step': {
+        const activeRoute = routeResultRef.current;
+        if (!activeRoute || activeRoute.nodes.length < 2) {
+          const msg = 'Set a destination first so you can step through directions.';
+          setVoiceStatus(msg);
+          speakMessage(msg);
+          break;
+        }
+        const curIdx = Math.max(
+          0,
+          activeRoute.nodes.findIndex((n) => n.id === selectedIdRef.current),
+        );
+        const targetIdx =
+          cmd.kind === 'next-step'
+            ? Math.min(activeRoute.nodes.length - 1, curIdx + 1)
+            : Math.max(0, curIdx - 1);
+        const nextNode = activeRoute.nodes[targetIdx];
+        setSelectedId(nextNode.id);
+        setShotIndex(0);
+        setVoiceEnabled(true);
+        const stepMsg = buildStepSpeech(nextNode, activeRoute);
+        setVoiceStatus(`Step ${targetIdx + 1} of ${activeRoute.nodes.length}: ${nextNode.shortLabel}`);
+        showToast(nextNode.shortLabel);
+        speakMessage(stepMsg);
+        break;
+      }
+
+      case 'repeat': {
+        setVoiceEnabled(true);
+        const activeRoute = routeResultRef.current;
+        const script =
+          viewModeRef.current === 'pov' || !activeRoute
+            ? buildStepSpeech(selectedPlaceRef.current, activeRoute)
+            : buildRouteSpeech(activeRoute);
+        setVoiceStatus('Repeating spoken directions…');
+        speakMessage(script);
+        break;
+      }
+
+      case 'stop-speaking':
+        stopAudio();
+        setVoiceStatus('Voice audio stopped.');
+        break;
+
+      case 'locate-me':
+        setVoiceStatus('Checking your GPS location on campus…');
+        handleLocateMe();
+        break;
+
+      case 'open-street-view': {
+        setDrawerOpen(false);
+        const activeRoute = routeResultRef.current;
+        const focusNode = activeRoute?.nodes[0] ?? selectedPlaceRef.current;
+        if (activeRoute && activeRoute.nodes.length > 0) {
+          setSelectedId(focusNode.id);
+          setShotIndex(0);
+        }
+        setViewMode('pov');
+        setVoiceEnabled(true);
+        setVoiceStatus(`Street View: ${focusNode.shortLabel}`);
+        speakMessage(buildStepSpeech(focusNode, activeRoute));
+        break;
+      }
+
+      case 'open-road-map':
+        setDrawerOpen(false);
+        setViewMode('map');
+        setVoiceStatus('Switched to Road Map.');
+        break;
+
+      case 'unknown': {
+        const msg = `Didn't match "${cmd.raw}". ${cmd.suggestion}`;
+        setVoiceStatus(msg);
+        showToast('Try saying a building like "ETF" or "Senate"');
+        if (voiceEnabledRef.current) {
+          speakMessage(`Sorry, I did not recognize that place. ${cmd.suggestion}`);
+        }
+        break;
+      }
+    }
+  }
+
+  function handleToggleVoiceListen() {
+    stopAudio();
+    if (listening) {
+      recognitionRef.current?.stop();
+      recognitionRef.current = null;
+      setListening(false);
+      setInterimTranscript('');
+      return;
+    }
+
+    if (!voiceSupported) {
+      setVoiceStatus(
+        'Voice mic is unavailable on this browser. Type or tap a sample phrase below.',
+      );
+      return;
+    }
+
+    setInterimTranscript('');
+    setVoiceStatus('Listening… speak your destination.');
+    const handle = startVoiceListening({
+      onInterim: (text) => setInterimTranscript(text),
+      onResult: (alts) => {
+        recognitionRef.current = null;
+        setListening(false);
+        setInterimTranscript('');
+        executeVoiceAlternatives(alts);
+      },
+      onError: (errMsg) => {
+        recognitionRef.current = null;
+        setListening(false);
+        setInterimTranscript('');
+        setVoiceStatus(errMsg);
+        showToast(errMsg);
+      },
+      onEnd: () => {
+        recognitionRef.current = null;
+        setListening(false);
+        setInterimTranscript('');
+      },
+    });
+
+    if (handle) {
+      recognitionRef.current = handle;
+      setListening(true);
+    }
   }
 
   const startLabel = routeStartId ? (placeById.get(routeStartId)?.shortLabel ?? null) : null;
@@ -463,6 +738,24 @@ export default function MapPage() {
               </button>
             </div>
           </header>
+
+          {/* Hands-free Voice Directions */}
+          <VoiceGuideBar
+            supported={voiceSupported}
+            ttsSupported={ttsSupported}
+            listening={listening}
+            speaking={speaking}
+            voiceEnabled={voiceEnabled}
+            interimTranscript={interimTranscript}
+            lastTranscript={lastTranscript}
+            statusMessage={voiceStatus}
+            hasRoute={routeResult !== null && routeResult.nodes.length > 1}
+            onToggleListen={handleToggleVoiceListen}
+            onSpeakRoute={handleSpeakRoute}
+            onStopSpeaking={stopAudio}
+            onToggleVoiceEnabled={handleToggleVoiceEnabled}
+            onSubmitTextCommand={(phrase) => executeVoiceAlternatives([phrase])}
+          />
 
           {/* Simple "Find Your Road" From -> To picker */}
           <section className="road-finder" aria-label="Find your road">
@@ -662,6 +955,10 @@ export default function MapPage() {
             onSetRouteStart={() => handleSetRouteStart(selectedPlace)}
             onClearRoute={handleClearRoute}
             onSelectRouteStep={(stepPlace) => selectPlace(stepPlace)}
+            ttsSupported={ttsSupported}
+            speaking={speaking}
+            onSpeakRoute={handleSpeakRoute}
+            onStopSpeaking={stopAudio}
           />
 
           {/* Lower Browse & Synced Campus Directory */}
@@ -763,12 +1060,27 @@ export default function MapPage() {
             liveWalkActive={liveWalkActive}
             onToggleLiveWalk={handleToggleLiveWalk}
             onSelectShot={setShotIndex}
-            onJumpToPlace={(place) => selectPlace(place, true)}
+            onJumpToPlace={(place) => {
+              selectPlace(place, true);
+              if (voiceEnabledRef.current) {
+                speakMessage(buildStepSpeech(place, routeResult));
+              }
+            }}
             onOpenSearchDrawer={() => setDrawerOpen(true)}
             onExitPov={() => {
               setDrawerOpen(false);
               setViewMode('map');
             }}
+            voiceSupported={voiceSupported}
+            ttsSupported={ttsSupported}
+            listening={listening}
+            speaking={speaking}
+            voiceEnabled={voiceEnabled}
+            interimTranscript={interimTranscript}
+            onToggleVoiceListen={handleToggleVoiceListen}
+            onSpeakCurrentStep={handleSpeakCurrentStep}
+            onStopSpeaking={stopAudio}
+            onToggleVoiceEnabled={handleToggleVoiceEnabled}
           />
 
           {/* Quick Jump Bottom Sheet in Street View mode */}

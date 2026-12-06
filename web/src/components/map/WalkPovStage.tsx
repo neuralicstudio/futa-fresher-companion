@@ -26,6 +26,16 @@ interface WalkPovStageProps {
   onJumpToPlace: (place: SabiGeoPlace) => void;
   onOpenSearchDrawer: () => void;
   onExitPov: () => void;
+  voiceSupported?: boolean;
+  ttsSupported?: boolean;
+  listening?: boolean;
+  speaking?: boolean;
+  voiceEnabled?: boolean;
+  interimTranscript?: string;
+  onToggleVoiceListen?: () => void;
+  onSpeakCurrentStep?: () => void;
+  onStopSpeaking?: () => void;
+  onToggleVoiceEnabled?: () => void;
 }
 
 export default function WalkPovStage({
@@ -40,6 +50,16 @@ export default function WalkPovStage({
   onJumpToPlace,
   onOpenSearchDrawer,
   onExitPov,
+  voiceSupported = false,
+  ttsSupported = false,
+  listening = false,
+  speaking = false,
+  voiceEnabled = false,
+  interimTranscript = '',
+  onToggleVoiceListen,
+  onSpeakCurrentStep,
+  onStopSpeaking,
+  onToggleVoiceEnabled,
 }: WalkPovStageProps) {
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const activeShot = place.shots[shotIndex] ?? place.shots[0];
@@ -176,6 +196,39 @@ export default function WalkPovStage({
           </button>
         )}
 
+        {onToggleVoiceListen && voiceSupported && (
+          <button
+            type="button"
+            className={`pov-topbar__pill${listening ? ' is-listening' : ''}`}
+            onClick={onToggleVoiceListen}
+            aria-pressed={listening}
+            aria-label={listening ? 'Stop voice listening' : 'Ask voice direction'}
+          >
+            <span className="pov-topbar__change">
+              {listening ? 'Listening…' : 'Mic'}
+            </span>
+          </button>
+        )}
+
+        {ttsSupported && onSpeakCurrentStep && (
+          <button
+            type="button"
+            className={`pov-topbar__pill${speaking || voiceEnabled ? ' is-live' : ''}`}
+            onClick={
+              speaking
+                ? onStopSpeaking
+                : voiceEnabled && onToggleVoiceEnabled
+                  ? onToggleVoiceEnabled
+                  : onSpeakCurrentStep
+            }
+            aria-label={speaking ? 'Stop spoken directions' : 'Speak current direction'}
+          >
+            <span className="pov-topbar__change">
+              {speaking ? 'Stop' : voiceEnabled ? 'Voice ON' : 'Read'}
+            </span>
+          </button>
+        )}
+
         <button
           type="button"
           className="pov-topbar__pill"
@@ -194,6 +247,14 @@ export default function WalkPovStage({
       {/* Bottom exploration sheet */}
       <section className="pov-sheet" aria-label="Step-by-step photo walking guide">
         <div className="pov-sheet__handle" aria-hidden="true" />
+
+        {listening && (
+          <div className="pov-voice-banner" role="status" aria-live="polite">
+            {interimTranscript
+              ? `Hearing: "${interimTranscript}"`
+              : 'Listening… Say "Next step", "Repeat", or a destination'}
+          </div>
+        )}
 
         <div className="pov-sheet__head">
           <div className={`pov-sheet__dir${isArrived ? ' is-arrived' : ''}`} aria-hidden="true">

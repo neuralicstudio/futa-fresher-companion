@@ -31,6 +31,10 @@ interface PhotoExplorerDrawerProps {
   onSetRouteStart: () => void;
   onClearRoute: () => void;
   onSelectRouteStep: (place: SabiGeoPlace) => void;
+  ttsSupported?: boolean;
+  speaking?: boolean;
+  onSpeakRoute?: () => void;
+  onStopSpeaking?: () => void;
 }
 
 export default function PhotoExplorerDrawer({
@@ -48,6 +52,10 @@ export default function PhotoExplorerDrawer({
   onSetRouteStart,
   onClearRoute,
   onSelectRouteStep,
+  ttsSupported = false,
+  speaking = false,
+  onSpeakRoute,
+  onStopSpeaking,
 }: PhotoExplorerDrawerProps) {
   const activeShot = place.shots[shotIndex] ?? place.shots[0];
   const hasRoute = routeResult !== null && routeResult.nodes.length > 1;
@@ -113,14 +121,24 @@ export default function PhotoExplorerDrawer({
             })}
           </div>
 
-          <button
-            type="button"
-            className="primary-btn"
-            style={{ marginTop: 10 }}
-            onClick={onOpenWalkPov}
-          >
-            <Icon name="walk" /> Walk this road full-screen →
-          </button>
+          <div className="road-plan-box__cta-row">
+            <button
+              type="button"
+              className="primary-btn"
+              onClick={onOpenWalkPov}
+            >
+              <Icon name="walk" /> Walk this road full-screen →
+            </button>
+            {ttsSupported && onSpeakRoute && (
+              <button
+                type="button"
+                className={`control-btn road-plan-box__speak-btn${speaking ? ' is-active' : ''}`}
+                onClick={speaking ? onStopSpeaking : onSpeakRoute}
+              >
+                {speaking ? 'Stop Audio' : 'Read Aloud'}
+              </button>
+            )}
+          </div>
         </div>
       )}
 
