@@ -172,17 +172,15 @@
   - **Personal data.** Only what the card shows is read. Never lecturer `email` or
     `office_location`, class rep `contact` or `consent_given`, announcement `body`, or user ids. A
     test puts made-up values in those columns and shows that searching for them finds nothing.
-  - **`q` is never logged (review change).** What an admin types is personal, so the API never
-    writes `q` to a log. **This is not yet met by the design, and PR 2 cannot start until you choose
-    how:** `q` is in the URL, and the installed uvicorn writes the request URL, query string included,
-    to its access log (`uvicorn/protocols/http/h11_impl.py`, the `get_path_with_query_string` call).
-    The hosting platform may also keep URL logs that the app cannot change.
-    - **Option A (keep GET):** the access log for this route drops the query string, so `q` is
-      never written. A test sends a made-up word and checks the log output for it. The platform's
-      own URL logs would still hold it.
-    - **Option B (POST):** `POST /admin/verify/search` with the words in a JSON body. Bodies are not
-      in access logs or in most platform URL logs, so this is the only option that keeps the words out
-      of every log we do not control. It is a new route and a second paging path, a bigger contract change.
+  - **`q` is never logged (decided in review on PR #48: keep GET).** What an admin types is
+    personal, so the API never writes `q` to a log. `q` stays in the URL of `GET /admin/verify/queue`,
+    and the installed uvicorn writes the request URL, query string included, to its access log
+    (`uvicorn/protocols/http/h11_impl.py`, the `get_path_with_query_string` call). **Decision:** the
+    access log for this route drops the query string, so `q` is never written by the API. A test
+    sends a made-up word and checks the log output for it. Known limit, accepted: the hosting
+    platform may keep its own URL logs that the app cannot change, and those can still hold `q`.
+    (A `POST /admin/verify/search` with the words in a JSON body was considered and not chosen: a
+    new route and a second paging path, a bigger contract change.)
   - **Why pg_trgm, and no migration.** `pg_trgm` is already created by `001_init.sql` (line 5) and
     is installed on the Neon dev branch (pg_trgm 1.6, PostgreSQL 18), so there is **no extension
     request and no new migration**. I tried the idea read-only on the dev branch with the 163
@@ -223,8 +221,6 @@
 - **One list of kinds:** the new schema `VerifiableEntityType` is the only list. `VerifyRequest.entity_type`
   now points at it, with the same eight values, so the two cannot drift.
 - **Open:**
-  - **Where `q` travels.** See *`q` is never logged* above. The choice between Option A and Option
-    B is open, and the earlier claim that the API would not log it was wrong.
   - **Kind words (resolved in review).** The app's tabs use the English labels in `COPY.kinds`, so
     those are the words that match (see Kind words). No Pidgin tab names are added.
   - **Announcement bodies are not searched**, only titles, to keep the rule that no body leaves the

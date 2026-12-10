@@ -442,8 +442,8 @@ paths:
         only narrows: the scope rules above are applied first, so an admin never finds a record
         they cannot verify. It reads only the fields above, never lecturer email or office, class
         rep contact, announcement bodies or user ids. A blank `q` is the same as no `q`. A `q` of
-        more than 100 characters is 422. The value of `q` is never written to a log by the API
-        (see decision 10 for how the request log is handled).
+        more than 100 characters is 422. The value of `q` is never written to a log by the API:
+        the access log for this route leaves out the query string (decision 10).
 
         No personal contact details are returned: no lecturer email or office, no class rep
         contact or consent flag, and no user ids. Each item has only what a card needs.
