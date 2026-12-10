@@ -718,10 +718,14 @@ main {
   background: var(--surface-2);
 }
 
+.home-hero__media picture,
 .home-hero__media img {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+.home-hero__media img {
   object-fit: cover;
   object-position: center 42%;
 }

@@ -98,6 +98,8 @@ export default function GeoPhotoMap({
   const hasMountedRef = useRef(false);
   const userInteractedRef = useRef(false);
   const lastFramedRouteRef = useRef<string>('');
+  const wasFilteredOffCanvasRef = useRef(false);
+  const prevRouteKeyForFilterRef = useRef<string | null>(null);
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const pinchStartRef = useRef<{ dist: number; zoom: number; midX: number; midY: number } | null>(
     null,
@@ -126,6 +128,11 @@ export default function GeoPhotoMap({
     return map;
   }, [allPlaces, bounds]);
 
+  const projectedExtra = useMemo(
+    () => extraBuildings.map((building) => ({ building, pt: projectPoint(building, bounds) })),
+    [bounds, extraBuildings],
+  );
+
   // Measure viewport to fit the initial map cleanly
   const fitAll = useCallback(
     (size = stageSize) => {
@@ -139,12 +146,13 @@ export default function GeoPhotoMap({
     [stageSize],
   );
 
-  const frameRoute = useCallback(
-    (ids: string[], size: { width: number; height: number }) => {
-      const pts = ids
-        .map((id) => projectedById.get(id))
-        .filter((p): p is { x: number; y: number } => Boolean(p));
-      if (pts.length < 2 || size.width <= 0 || size.height <= 0) return;
+  const framePoints = useCallback(
+    (
+      pts: { x: number; y: number }[],
+      size: { width: number; height: number },
+      maxZoom = 1.75,
+    ) => {
+      if (pts.length === 0 || size.width <= 0 || size.height <= 0) return;
 
       const minX = Math.min(...pts.map((p) => p.x));
       const maxX = Math.max(...pts.map((p) => p.x));
@@ -158,7 +166,7 @@ export default function GeoPhotoMap({
       const sidePad = 56;
       const availW = Math.max(140, size.width - sidePad * 2);
       const availH = Math.max(120, size.height - topPad - bottomPad);
-      const targetZoom = clamp(Math.min(availW / spanX, availH / spanY), 0.34, 1.75);
+      const targetZoom = clamp(Math.min(availW / spanX, availH / spanY), 0.14, maxZoom);
 
       const centerX = (minX + maxX) / 2;
       const centerY = (minY + maxY) / 2;
@@ -169,7 +177,18 @@ export default function GeoPhotoMap({
         y: centerScreenY - centerY * targetZoom,
       });
     },
-    [projectedById],
+    [],
+  );
+
+  const frameRoute = useCallback(
+    (ids: string[], size: { width: number; height: number }) => {
+      const pts = ids
+        .map((id) => projectedById.get(id))
+        .filter((p): p is { x: number; y: number } => Boolean(p));
+      if (pts.length < 2) return;
+      framePoints(pts, size, 1.75);
+    },
+    [framePoints, projectedById],
   );
 
   useEffect(() => {
@@ -213,6 +232,57 @@ export default function GeoPhotoMap({
     frameRoute(routeNodeIds, stageSize);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [routeKey, stageSize.width, stageSize.height]);
+
+  const placesKey = useMemo(() => places.map((p) => p.id).join(','), [places]);
+  const extraKey = useMemo(
+    () => extraBuildings.map((b) => b.id).join(','),
+    [extraBuildings],
+  );
+  const hasOffCanvasExtra = useMemo(
+    () =>
+      projectedExtra.some(
+        ({ pt }) => pt.x < 0 || pt.x > WORLD_W || pt.y < 0 || pt.y > WORLD_H,
+      ),
+    [projectedExtra],
+  );
+  const isFiltered = places.length < allPlaces.length;
+  const shouldFrameFiltered =
+    (places.length === 0 && extraBuildings.length > 0) ||
+    (isFiltered && hasOffCanvasExtra);
+
+  const visiblePts = useMemo(() => {
+    const placePts = places
+      .map((p) => projectedById.get(p.id))
+      .filter((p): p is { x: number; y: number } => Boolean(p));
+    return [...placePts, ...projectedExtra.map((item) => item.pt)];
+  }, [places, projectedById, projectedExtra]);
+
+  // Auto-frame off-canvas extraBuildings when actively filtering, and restore when cleared
+  useEffect(() => {
+    const routeChanged =
+      prevRouteKeyForFilterRef.current !== null &&
+      prevRouteKeyForFilterRef.current !== routeKey;
+    prevRouteKeyForFilterRef.current = routeKey;
+
+    if (shouldFrameFiltered) {
+      if (routeChanged && routeNodeIds.length > 1 && places.length > 0) {
+        return;
+      }
+      wasFilteredOffCanvasRef.current = true;
+      framePoints(visiblePts, stageSize, 1.35);
+      return;
+    }
+
+    if (wasFilteredOffCanvasRef.current) {
+      wasFilteredOffCanvasRef.current = false;
+      if (routeNodeIds.length > 1) {
+        frameRoute(routeNodeIds, stageSize);
+      } else {
+        fitAll(stageSize);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [placesKey, extraKey, stageSize.width, stageSize.height]);
 
   const focusPlace = useCallback(
     (placeId: string, minTargetZoom?: number) => {
@@ -343,11 +413,14 @@ export default function GeoPhotoMap({
   const zoomAround = useCallback(
     (nextZoomRaw: number, anchorX: number, anchorY: number) => {
       userInteractedRef.current = true;
-      const fitMin = clamp(
-        Math.min(stageSize.width / WORLD_W, stageSize.height / WORLD_H) * 0.9,
-        0.28,
-        MIN_ZOOM,
-      );
+      const fitMin =
+        extraBuildings.length > 0
+          ? 0.14
+          : clamp(
+              Math.min(stageSize.width / WORLD_W, stageSize.height / WORLD_H) * 0.9,
+              0.14,
+              MIN_ZOOM,
+            );
       const nextZoom = clamp(nextZoomRaw, fitMin, MAX_ZOOM);
       const worldX = (anchorX - translate.x) / zoom;
       const worldY = (anchorY - translate.y) / zoom;
@@ -357,7 +430,7 @@ export default function GeoPhotoMap({
         y: anchorY - worldY * nextZoom,
       });
     },
-    [stageSize.height, stageSize.width, translate.x, translate.y, zoom],
+    [extraBuildings.length, stageSize.height, stageSize.width, translate.x, translate.y, zoom],
   );
 
   useEffect(() => {
@@ -687,9 +760,7 @@ export default function GeoPhotoMap({
         </svg>
 
         {/* Secondary synced DB buildings outside the Sabi photo set */}
-        {extraBuildings.map((b) => {
-          const pt = projectPoint(b, bounds);
-          return (
+        {projectedExtra.map(({ building: b, pt }) => (
             <button
               key={b.id}
               type="button"
@@ -708,8 +779,7 @@ export default function GeoPhotoMap({
               <span className="geomap-extra-pin__dot" aria-hidden="true" />
               <span>{b.name}</span>
             </button>
-          );
-        })}
+          ))}
 
         {/* Live user GPS dot when near campus */}
         {userLocation && (() => {
@@ -856,7 +926,8 @@ export default function GeoPhotoMap({
           style={{ fontSize: '0.68rem' }}
           onClick={() => {
             userInteractedRef.current = false;
-            if (hasRoute) frameRoute(routeNodeIds, stageSize);
+            if (shouldFrameFiltered) framePoints(visiblePts, stageSize, 1.35);
+            else if (hasRoute) frameRoute(routeNodeIds, stageSize);
             else fitAll();
           }}
           aria-label="Fit campus road map"

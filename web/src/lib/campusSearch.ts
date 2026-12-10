@@ -53,8 +53,13 @@ export function matchesNormalizedQuery(haystackText: string, query: string): boo
   const normalized = normalizeQuery(haystackText);
   if (normalized.includes(nq)) return true;
   const cq = nq.replace(/\s+/g, '');
-  if (!cq) return false;
-  return normalized.replace(/\s+/g, '').includes(cq);
+  const compact = normalized.replace(/\s+/g, '');
+  if (compact.includes(cq)) return true;
+  const tokens = nq.split(' ');
+  return (
+    tokens.length > 1 &&
+    tokens.every((tok) => normalized.includes(tok) || compact.includes(tok))
+  );
 }
 
 function buildSearchHaystack(building: Building): string {

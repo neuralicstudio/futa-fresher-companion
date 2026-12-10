@@ -32,7 +32,6 @@ import '../components/map/map.css';
 import {
   resolvePlaceQuery,
   SABI_PLACES,
-  type PhotoCategory,
   type SabiGeoPlace,
 } from '../components/map/sabiPlaces';
 import {
@@ -47,15 +46,34 @@ const readBuildings = (offline: Offline) => offline.listBuildings();
 const DIRECTORY_CATEGORIES: {
   key: CampusDirectoryCategory;
   label: string;
-  mapCategory: PhotoCategory;
 }[] = [
-  { key: 'all', label: 'All places', mapCategory: 'all' },
-  { key: 'lecture', label: 'Lecture Halls', mapCategory: 'lecture' },
-  { key: 'faculty', label: 'Schools', mapCategory: 'faculty' },
-  { key: 'hostel', label: 'Hostels', mapCategory: 'all' },
-  { key: 'facilities', label: 'Library & Facilities', mapCategory: 'all' },
-  { key: 'landmark', label: 'Gates & Landmarks', mapCategory: 'landmark' },
+  { key: 'all', label: 'All places' },
+  { key: 'lecture', label: 'Lecture Halls' },
+  { key: 'faculty', label: 'Schools' },
+  { key: 'hostel', label: 'Hostels' },
+  { key: 'facilities', label: 'Library & Facilities' },
+  { key: 'landmark', label: 'Gates & Landmarks' },
 ];
+
+function findNearestPlace(lat: number, lng: number, nameHint?: string): SabiGeoPlace {
+  if (nameHint) {
+    const lower = nameHint.toLowerCase();
+    const byExact = SABI_PLACES.find((p) => p.name.toLowerCase() === lower);
+    if (byExact) return byExact;
+    const byPartial = SABI_PLACES.find((p) => p.name.toLowerCase().includes(lower));
+    if (byPartial) return byPartial;
+  }
+  let best = SABI_PLACES[0];
+  let bestDist = Infinity;
+  for (const p of SABI_PLACES) {
+    const d = distanceMeters({ lat, lng }, p);
+    if (d < bestDist) {
+      bestDist = d;
+      best = p;
+    }
+  }
+  return best;
+}
 
 const FRESHER_TASKS = [
   { label: '100L Clearance', to: 'senate' },
@@ -91,7 +109,6 @@ export default function MapPage() {
   const [viewMode, setViewMode] = useState<'map' | 'pov'>('map');
   const [selectedId, setSelectedId] = useState<string>('main-gate');
   const [shotIndex, setShotIndex] = useState<number>(0);
-  const [activeCategory, setActiveCategory] = useState<PhotoCategory>('all');
   const [directoryCategory, setDirectoryCategory] = useState<CampusDirectoryCategory>('all');
   const [search, setSearch] = useState<string>('');
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
@@ -188,18 +205,20 @@ export default function MapPage() {
     return { landmarksAndSchools, lectureHalls, walkways };
   }, []);
 
-  // Filter Sabi photo-nodes by category + normalized search query
-  const filteredPlaces = useMemo(
-    () =>
-      SABI_PLACES.filter((p) => {
-        if (activeCategory !== 'all' && p.category !== activeCategory) return false;
-        return matchesNormalizedQuery(
-          `${p.name} ${p.shortLabel} ${p.zone} ${p.description} ${p.shots.map((s) => s.label).join(' ')}`,
-          search,
-        );
-      }),
-    [activeCategory, search],
-  );
+  // Filter Sabi photo-nodes by directory category + normalized search query
+  const filteredPlaces = useMemo(() => {
+    if (directoryCategory === 'hostel') return [];
+    return SABI_PLACES.filter((p) => {
+      if (directoryCategory === 'lecture' && p.category !== 'lecture') return false;
+      if (directoryCategory === 'faculty' && p.category !== 'faculty') return false;
+      if (directoryCategory === 'landmark' && p.category !== 'landmark') return false;
+      if (directoryCategory === 'facilities' && p.id !== 'senate') return false;
+      return matchesNormalizedQuery(
+        `${p.name} ${p.shortLabel} ${p.zone} ${p.description} ${p.shots.map((s) => s.label).join(' ')}`,
+        search,
+      );
+    });
+  }, [directoryCategory, search]);
 
   const selectedPlace = useMemo(
     () => SABI_PLACES.find((p) => p.id === selectedId) ?? filteredPlaces[0] ?? SABI_PLACES[0],
@@ -253,14 +272,22 @@ export default function MapPage() {
     [buildings, search, directoryCategory],
   );
 
-  // Synced buildings from Dexie that are >65m from any existing Sabi geo-node
+  // Synced buildings from Dexie that are >65m from any visible Sabi photo-node
   const extraBuildings = useMemo(
     () =>
       filteredBuildings.filter(
-        (b) => !SABI_PLACES.some((p) => distanceMeters(b, p) < 65),
+        (b) => !filteredPlaces.some((p) => distanceMeters(b, p) < 65),
       ),
-    [filteredBuildings],
+    [filteredBuildings, filteredPlaces],
   );
+
+  const nearestPlaceByBuildingId = useMemo(() => {
+    const map = new Map<string, SabiGeoPlace>();
+    for (const b of buildings) {
+      map.set(b.id, findNearestPlace(b.lat, b.lng, b.name));
+    }
+    return map;
+  }, [buildings]);
 
   function selectPlace(place: SabiGeoPlace, openPov = false) {
     setSelectedId(place.id);
@@ -273,29 +300,11 @@ export default function MapPage() {
     showToast(`${place.name} · ${place.shots.length} photo${place.shots.length === 1 ? '' : 's'}`);
   }
 
-  function findNearestPlace(lat: number, lng: number, nameHint?: string): SabiGeoPlace {
-    if (nameHint) {
-      const lower = nameHint.toLowerCase();
-      const byExactName = SABI_PLACES.find(
-        (p) => p.name.toLowerCase() === lower || p.name.toLowerCase().includes(lower),
-      );
-      if (byExactName) return byExactName;
-    }
-    let best = SABI_PLACES[0];
-    let bestDist = Infinity;
-    for (const p of SABI_PLACES) {
-      const d = distanceMeters({ lat, lng }, p);
-      if (d < bestDist) {
-        bestDist = d;
-        best = p;
-      }
-    }
-    return best;
-  }
-
   function selectBuildingDestination(b: Building) {
-    const target = findNearestPlace(b.lat, b.lng, b.name);
+    const target =
+      nearestPlaceByBuildingId.get(b.id) ?? findNearestPlace(b.lat, b.lng, b.name);
     setSelectedId(target.id);
+    setRouteEndId(target.id === (routeStartId ?? 'main-gate') ? null : target.id);
     setShotIndex(0);
     setDrawerOpen(false);
     setRouteEstimate(null);
@@ -908,14 +917,15 @@ export default function MapPage() {
               nearbyIds={nearbyIdSet}
               routeNodeIds={routeNodeIds}
               routeSummary={routeSummary}
-              showWalkways={activeCategory === 'walkway'}
+              showWalkways={false}
               userLocation={userLocation}
               locating={locating}
               liveWalkActive={liveWalkActive}
               extraBuildings={extraBuildings}
               onSelectPlace={handleSelectPin}
               onSelectExtraBuilding={(b) => {
-                const nearest = findNearestPlace(b.lat, b.lng, b.name);
+                const nearest =
+                  nearestPlaceByBuildingId.get(b.id) ?? findNearestPlace(b.lat, b.lng, b.name);
                 showToast(
                   `${b.name} · nearest photo: ${nearest.shortLabel} (${formatDistance(distanceMeters(b, nearest))})`,
                 );
@@ -995,10 +1005,7 @@ export default function MapPage() {
                 key={cat.key}
                 type="button"
                 className={`chip-pill${directoryCategory === cat.key ? ' is-active' : ''}`}
-                onClick={() => {
-                  setDirectoryCategory(cat.key);
-                  setActiveCategory(cat.mapCategory);
-                }}
+                onClick={() => setDirectoryCategory(cat.key)}
               >
                 {cat.label}
               </button>
@@ -1017,7 +1024,8 @@ export default function MapPage() {
 
           <ul className="auth-dept-list" style={{ marginTop: 8 }}>
             {filteredBuildings.map((b) => {
-              const nearest = findNearestPlace(b.lat, b.lng, b.name);
+              const nearest =
+                nearestPlaceByBuildingId.get(b.id) ?? findNearestPlace(b.lat, b.lng, b.name);
               const thumb = nearest.shots[0].thumbSrc;
               return (
                 <li key={b.id}>

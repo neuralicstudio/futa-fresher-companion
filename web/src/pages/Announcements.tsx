@@ -1,6 +1,6 @@
 // Owner: Frontend. Read from the offline cache, newest first, with scope filter chips.
 import { useState } from 'react';
-import type { Announcement, Faculty } from '../api/types';
+import type { Announcement, AnnouncementScope, Faculty } from '../api/types';
 import { EmptyState, ErrorState, Loading, StaleNotice } from '../components/States';
 import VerifiedMeta from '../components/VerifiedMeta';
 import { useCollection, type Offline } from '../lib/useCollection';
@@ -21,9 +21,7 @@ export default function Announcements() {
     readAnnouncements,
   );
   const faculties = useCollection<Faculty>('faculties', readFaculties);
-  const [scopeFilter, setScopeFilter] = useState<'all' | 'university' | 'faculty' | 'department'>(
-    'all',
-  );
+  const [scopeFilter, setScopeFilter] = useState<'all' | AnnouncementScope>('all');
 
   const visible =
     scopeFilter === 'all' ? items : items.filter((a) => a.scope === scopeFilter);
@@ -52,6 +50,7 @@ export default function Announcements() {
           [
             ['all', 'All'],
             ['university', 'University'],
+            ['sug', 'SUG'],
             ['faculty', 'Faculty'],
             ['department', 'Dept'],
           ] as const
