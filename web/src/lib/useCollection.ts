@@ -48,12 +48,18 @@ export function useCollection<T>(
     };
   }, []);
 
+  // `read` must be referentially stable: a module-level function or useCallback.
+  // Callers that pass a new inline arrow would re-run this effect every render.
+  const readRef = useRef(read);
+  readRef.current = read;
+
   const load = useCallback(async () => {
     setError(null);
     setStale(false);
     const off = await offline();
+    const reader = () => readRef.current(off);
     try {
-      const cached = await read(off);
+      const cached = await reader();
       if (!alive.current) return;
       setItems(cached);
       setState('ready');
@@ -62,12 +68,12 @@ export function useCollection<T>(
       if (cached.length === 0) {
         await off.syncOnce();
         if (!alive.current) return;
-        setItems(await read(off));
+        setItems(await reader());
       } else {
         // Refresh quietly; a failure here is not an error, the saved copy stands.
         off
           .syncOnce()
-          .then(() => read(off))
+          .then(reader)
           .then((rows) => {
             if (!alive.current) return;
             setItems(rows);
@@ -86,6 +92,16 @@ export function useCollection<T>(
 
   useEffect(() => {
     void load();
+    const onSynced = () => {
+      void offline()
+        .then((off) => readRef.current(off))
+        .then((rows) => {
+          if (alive.current) setItems(rows);
+        })
+        .catch(() => {});
+    };
+    window.addEventListener('futa-sync-complete', onSynced);
+    return () => window.removeEventListener('futa-sync-complete', onSynced);
   }, [load]);
 
   const refresh = useCallback(() => {

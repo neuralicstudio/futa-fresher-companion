@@ -1,13 +1,7 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
-
-const API = '/api/v1/';
-const isCacheableApi = ({ url }: { url: URL }) =>
-  url.pathname.startsWith(API) &&
-  !url.pathname.startsWith(API + 'auth') &&
-  !url.pathname.startsWith(API + 'admin') &&
-  !url.pathname.startsWith(API + 'sync');
+import { isAnnouncementsRequest, isCacheablePublicApi, isMapPhotoRequest } from './sw-matchers';
 
 export default defineConfig({
   plugins: [
@@ -15,11 +9,11 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       manifest: {
-        name: 'FUTA Fresher Companion',
-        short_name: 'FUTA Companion',
-        description: 'Navigate FUTA, find the right people and places, get the info you need.',
-        theme_color: '#0b6e4f',
-        background_color: '#ffffff',
+        name: 'LUTA · FUTA Fresher Companion',
+        short_name: 'LUTA',
+        description: 'Navigate FUTA, find the right people and places, get verified campus info.',
+        theme_color: '#0B0B0D',
+        background_color: '#0B0B0D',
         display: 'standalone',
         start_url: '/',
         icons: [
@@ -29,13 +23,24 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
+        globPatterns: ['**/*.{js,css,html,png,svg,woff2,webp,jpg}'],
+        globIgnores: ['images/sabi/full/**'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
           {
+            // Full-resolution campus map photos: cache on demand as the user explores.
+            urlPattern: isMapPhotoRequest,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'campus-map-photos',
+              expiration: { maxEntries: 80, maxAgeSeconds: 60 * 60 * 24 * 30 },
+            },
+          },
+          {
             // Announcements: freshness matters most, fall back to cache when offline/slow.
-            urlPattern: ({ url }) => url.pathname.startsWith(API + 'announcements'),
+            // The matchers come from sw-matchers.ts: Workbox copies them as text (see that file).
+            urlPattern: isAnnouncementsRequest,
             handler: 'NetworkFirst',
             options: {
               cacheName: 'api-announcements',
@@ -45,7 +50,7 @@ export default defineConfig({
           },
           {
             // Everything else public (departments, lecturers, buildings...): show cache, refresh quietly.
-            urlPattern: isCacheableApi,
+            urlPattern: isCacheablePublicApi,
             handler: 'StaleWhileRevalidate',
             options: {
               cacheName: 'api-reference',

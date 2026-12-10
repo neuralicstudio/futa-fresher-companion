@@ -19,3 +19,8 @@ export type RegisterRequest = S['RegisterRequest'];
 export type TokenResponse = S['TokenResponse'];
 export type Verification = S['Verification'];
 export type VerificationStatus = S['VerificationStatus'];
+export type AnnouncementCreate = S['AnnouncementCreate'];
+export type AnnouncementScope = S['AnnouncementScope'];
+export type VerifyRequest = S['VerifyRequest'];
+export type RouteResponse = S['RouteResponse'];
+

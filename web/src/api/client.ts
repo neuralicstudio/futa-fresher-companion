@@ -1,6 +1,11 @@
 const BASE = (import.meta.env.VITE_API_URL ?? '') + '/api/v1';
 export const USE_MOCKS = import.meta.env.VITE_USE_MOCKS === 'true';
 const TOKEN_KEY = 'futa_token';
+const ROLE_KEY = 'futa_role';
+const NAME_KEY = 'futa_name';
+
+/** Roles the contract allows to publish and verify. */
+const ADMIN_ROLES = ['department_admin', 'faculty_admin', 'sug', 'super_admin'];
 
 export class ApiError extends Error {
   constructor(
@@ -30,6 +35,45 @@ function getToken(): string | null {
   }
 }
 
+function readItem(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeItem(key: string, value: string | null) {
+  try {
+    if (value) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/**
+ * Remember who is signed in, so a reload keeps the role without re-fetching.
+ * The token itself is managed by setToken().
+ */
+export function setSession(user: { role: string; full_name?: string } | null) {
+  writeItem(ROLE_KEY, user?.role ?? null);
+  writeItem(NAME_KEY, user?.full_name ?? null);
+}
+
+export function getRole(): string | null {
+  return readItem(ROLE_KEY);
+}
+
+/**
+ * Guard for admin screens. The server is the real authority (bearerAuth + role
+ * checks on /admin/*); this only stops the UI from rendering for someone who
+ * cannot use it.
+ */
+export function isAdmin(): boolean {
+  return hasToken() && ADMIN_ROLES.includes(getRole() ?? '');
+}
+
 /** True when we are holding a token, so a request to /auth/me is worth making. */
 export function hasToken(): boolean {
   return getToken() !== null;
@@ -38,7 +82,7 @@ export function hasToken(): boolean {
 export async function request<T>(
   method: string,
   path: string,
-  opts: { query?: Query; body?: unknown } = {},
+  opts: { query?: Query; body?: unknown; signal?: AbortSignal } = {},
 ): Promise<T> {
   if (USE_MOCKS) {
     const { mockRequest } = await import('./mock');
@@ -60,6 +104,7 @@ export async function request<T>(
     method,
     headers,
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    signal: opts.signal,
   });
 
   if (!res.ok) {
@@ -75,5 +120,6 @@ export async function request<T>(
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
 
-export const apiGet = <T>(path: string, query?: Query) => request<T>('GET', path, { query });
+export const apiGet = <T>(path: string, query?: Query, signal?: AbortSignal) =>
+  request<T>('GET', path, { query, signal });
 export const apiPost = <T>(path: string, body?: unknown) => request<T>('POST', path, { body });
