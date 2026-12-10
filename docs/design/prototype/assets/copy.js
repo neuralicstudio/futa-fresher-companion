@@ -519,6 +519,17 @@ window.SABI_COPY = {
     queueCount: '{n} waiting',
     loading: 'Dey load the queue',
     onlyYours: 'You fit verify only records wey belong to {scope}.',
+    // Search (the box at the top of Verify data). The words show on screen only; never stored.
+    searchLabel: 'Search the queue',
+    searchPlaceholder: 'Search name, place or source',
+    clearSearch: 'Clear search',
+    searching: 'Dey search…',
+    searchCount: '{n} match',
+    searchOffline: 'You dey offline, so we no fit search now. Na the last list be this. We go search once network come back.',
+    searchFailed: 'We no fit search now. Try again.',
+    noMatchTitle: 'Omo, nothing match o!',
+    noMatchBody: 'We search “{q}” well well, even check under the table. Nothing show. Check the spelling or try another word.',
+    noMatchOtherKinds: 'Nothing for this tab, but {n} match “{q}” for other tabs. Check All.',
   },
 
   role: {

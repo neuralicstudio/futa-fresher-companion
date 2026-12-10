@@ -12,7 +12,7 @@ One file, every string, by screen and key. **This document is generated** from [
 - **It's Sabi's, not FUTA's.** The privacy policy is "Sabi's privacy policy". The footer says "Unofficial app, not affiliated with FUTA." It is "FUTA no go hard for you. We dey with you." as a friendly sign-off, not a claim of affiliation.
 - **Mechanics.** Sentence case. No em or en dashes. No emoji. Placeholders are {braces}. Plurals are separate keys (`department1`, `departments`).
 
-## Strings (593)
+## Strings (603)
 
 ### App (shared)
 
@@ -609,6 +609,16 @@ One file, every string, by screen and key. **This document is generated** from [
 | `verify.queueCount` | {n} waiting |
 | `verify.loading` | Dey load the queue |
 | `verify.onlyYours` | You fit verify only records wey belong to {scope}. |
+| `verify.searchLabel` | Search the queue |
+| `verify.searchPlaceholder` | Search name, place or source |
+| `verify.clearSearch` | Clear search |
+| `verify.searching` | Dey search… |
+| `verify.searchCount` | {n} match |
+| `verify.searchOffline` | You dey offline, so we no fit search now. Na the last list be this. We go search once network come back. |
+| `verify.searchFailed` | We no fit search now. Try again. |
+| `verify.noMatchTitle` | Omo, nothing match o! |
+| `verify.noMatchBody` | We search “{q}” well well, even check under the table. Nothing show. Check the spelling or try another word. |
+| `verify.noMatchOtherKinds` | Nothing for this tab, but {n} match “{q}” for other tabs. Check All. |
 
 ### Your role
 
