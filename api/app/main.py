@@ -8,11 +8,15 @@ from fastapi.responses import JSONResponse
 from psycopg import OperationalError
 from psycopg_pool import PoolTimeout
 
+from app import access_log
 from app.config import settings
 from app.routers import academic, admin, announcements, auth, campus, sync
 
 API_PREFIX = "/api/v1"
 logger = logging.getLogger(__name__)
+
+# Search words (verify queue `q`) never reach the access log. See app/access_log.py.
+access_log.install()
 
 app = FastAPI(
     title="FUTA Fresher Companion API",
