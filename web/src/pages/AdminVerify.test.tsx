@@ -8,7 +8,7 @@ import { initialQueue, type QueueView } from '../lib/verifyView';
 // The page is rendered once, as the server would, so only what shows first is checked. Auth, the
 // queue hook and the offline cache are faked, so there is no network.
 const auth: { status: AuthStatus; user: User | null } = { status: 'signed-out', user: null };
-const queue: { state: QueueView } = { state: initialQueue() };
+const queue: { state: QueueView; online: boolean } = { state: initialQueue(), online: true };
 vi.mock('../lib/auth', () => ({ useAuth: () => auth }));
 vi.mock('../lib/offline', () => ({ readComposerChoices: async () => ({}) }));
 vi.mock('../lib/useCachedRows', () => ({
@@ -27,8 +27,9 @@ vi.mock('../lib/useCachedRows', () => ({
 vi.mock('../lib/useVerifyQueue', () => ({
   useVerifyQueue: () => ({
     state: queue.state,
-    online: true,
+    online: queue.online,
     select: () => {},
+    search: () => {},
     retry: () => {},
     loadMore: () => {},
     removed: () => {},
@@ -92,6 +93,7 @@ beforeEach(() => {
   auth.status = 'signed-out';
   auth.user = null;
   queue.state = initialQueue();
+  queue.online = true;
 });
 
 describe('the Verify Data gate', () => {
@@ -251,6 +253,104 @@ describe('the queue', () => {
   it('links back to the Admin centre', () => {
     queue.state = ready([item()]);
     expect(page()).toContain('href="/admin"');
+  });
+});
+
+describe('search', () => {
+  beforeEach(() => signedInAs('super_admin'));
+
+  /** The list on screen is for shownQ; a newer search for q is loading or could not run. */
+  function searching(over: Partial<QueueView> = {}): QueueView {
+    return ready([item(), item({ id: 'c2', name: 'CSC102 Next' })], {
+      q: 'crc',
+      shownQ: '',
+      phase: 'loading',
+      nextCursor: 'abc',
+      ...over,
+    });
+  }
+
+  it('has a labelled search box at the top that saves nothing and stops at 100 characters', () => {
+    queue.state = ready([item()]);
+    const html = page();
+
+    expect(html).toContain('role="search"');
+    expect(html).toMatch(/<label for="v-search"[^>]*>Search the queue<\/label>/);
+    expect(html).toContain('id="v-search"');
+    expect(html).toContain('maxLength="100"');
+    expect(html).toContain('autoComplete="off"');
+    expect(html).toContain('spellcheck="false"');
+    expect(html).toContain('placeholder="Search name, place or source"');
+    expect(html).not.toContain('Clear search'); // nothing typed yet
+    expect(html.indexOf('role="search"')).toBeLessThan(html.indexOf('All (3)'));
+  });
+
+  it('keeps the last list on screen, dimmed, while a search loads, and hides Show more', () => {
+    queue.state = searching();
+    const html = page();
+
+    expect(html).toContain('Dey search…');
+    expect(html).toContain('CSC101 Intro');
+    expect(html).toContain('a-queue a-queue--stale');
+    expect(html).toContain('aria-busy="true"');
+    expect(html).not.toContain('Show more');
+    expect(html).not.toContain('Dey load the queue');
+  });
+
+  it('offline: says so clearly and keeps the last list, with no pointless retry button', () => {
+    queue.online = false;
+    queue.state = searching({ phase: 'ready', searchProblem: { kind: 'offline' } });
+    const html = page();
+
+    expect(html).toContain('You dey offline, so we no fit search now.');
+    expect(html).toContain('CSC101 Intro');
+    expect(html).not.toContain('Try again');
+  });
+
+  it('a search that failed online offers Try again and keeps the list', () => {
+    queue.state = searching({ phase: 'ready', searchProblem: { kind: 'error' } });
+    const html = page();
+
+    expect(html).toContain('We no fit search now. Try again.');
+    expect(html).toMatch(/<button[^>]*>Try again<\/button>/);
+    expect(html).toContain('CSC101 Intro');
+  });
+
+  it('shows the matches: "N match" and the tabs with the counts of matches', () => {
+    queue.state = ready([item()], {
+      q: 'csc',
+      shownQ: 'csc',
+      counts: { ...ZERO, courses: 4 },
+      total: 4,
+    });
+    const html = page();
+
+    expect(html).toContain('4 match');
+    expect(html).toContain('All (4)');
+    expect(html).toContain('Courses (4)');
+    expect(html).not.toContain('Lecturers (');
+    expect(html).not.toContain('waiting');
+  });
+
+  it('says nothing matched in friendly Pidgin, with the words', () => {
+    queue.state = ready([], { q: 'zzz', shownQ: 'zzz', counts: { ...ZERO }, total: 0 });
+    const html = page();
+
+    expect(html).toContain('Omo, nothing match o!');
+    expect(html).toContain('We search “zzz” well well');
+    expect(html).not.toContain('Nothing to verify');
+  });
+
+  it('on a kind tab with no matches, points to the matches in other tabs', () => {
+    queue.state = ready([], {
+      kind: 'courses',
+      q: 'ada',
+      shownQ: 'ada',
+      counts: { ...ZERO, lecturers: 2 },
+      total: 2,
+    });
+
+    expect(page()).toContain('but 2 match “ada” for other tabs. Check All.');
   });
 });
 

@@ -75,6 +75,51 @@ describe('mock GET /admin/verify/queue', () => {
   });
 });
 
+describe('mock search (q)', () => {
+  it('keeps only records where every word is in the card, and counts the matches', async () => {
+    const { queue } = await loadMock();
+
+    const found = await queue({ q: 'extra sample', limit: 200 });
+
+    expect(found.items.length).toBe(30);
+    expect(found.items.every((i) => i.name.toLowerCase().includes('extra sample'))).toBe(true);
+    expect(found.counts.courses).toBe(30);
+    expect(found.total).toBe(30);
+    expect((await queue({ q: 'extra zzzz' })).total).toBe(0);
+    expect((await queue({ q: 'EXTRA   Sample' })).total).toBe(30); // case and spaces ignored
+  });
+
+  it('matches the kind words (the tab labels)', async () => {
+    const { queue } = await loadMock();
+
+    const courses = await queue({ q: 'courses', limit: 200 });
+
+    expect(new Set(courses.items.map((i) => i.entity_type))).toEqual(new Set(['courses']));
+  });
+
+  it('pages a search with its cursor, and a cursor for other words is 422', async () => {
+    const { queue } = await loadMock();
+    const first = await queue({ q: 'extra sample', limit: 10 });
+    const seen = [...first.items];
+    let cursor = first.next_cursor;
+    while (cursor) {
+      const next = await queue({ q: 'extra sample', limit: 10, cursor });
+      seen.push(...next.items);
+      cursor = next.next_cursor;
+    }
+
+    expect(seen).toHaveLength(30);
+    await expect(queue({ q: 'extra', cursor: first.next_cursor! })).rejects.toMatchObject({ status: 422 });
+    await expect(queue({ cursor: first.next_cursor! })).rejects.toMatchObject({ status: 422 });
+  });
+
+  it('refuses a q longer than 100 characters, like the API', async () => {
+    const { queue } = await loadMock();
+
+    await expect(queue({ q: 'x'.repeat(101) })).rejects.toMatchObject({ status: 422 });
+  });
+});
+
 describe('mock POST /admin/verify', () => {
   it('refuses without a source, like the API', async () => {
     const { mockRequest, queue, ApiError } = await loadMock();

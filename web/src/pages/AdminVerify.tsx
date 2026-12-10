@@ -18,11 +18,15 @@ import {
   addedLine,
   busyBody,
   checkSource,
+  createSearchTimer,
   emptyMessage,
   formatDate,
+  isStale,
   itemKey,
   placeLine,
   queueTabs,
+  SEARCH_MAX,
+  searchStatus,
   serverSaysLine,
   sourceCount,
   sourceLine,
@@ -60,6 +64,16 @@ function VerifyScreen({ user }: { user: User }) {
 
   const [selected, setSelected] = useState<VerifyQueueItem | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // What is typed in the search box. Kept here so it is still there after checking a record.
+  // Only in memory: never stored, never in the URL.
+  const [text, setText] = useState('');
+  const { search } = queue;
+  const timer = useRef(createSearchTimer(search));
+  useEffect(() => {
+    timer.current = createSearchTimer(search);
+    return () => timer.current.cancel();
+  }, [search]);
 
   function open(item: VerifyQueueItem) {
     setNotice(null);
@@ -99,10 +113,85 @@ function VerifyScreen({ user }: { user: User }) {
               {notice}
             </p>
           )}
+          <SearchBox
+            text={text}
+            onType={(value) => {
+              setText(value);
+              timer.current.typed(value);
+            }}
+            onSubmit={() => timer.current.now(text)}
+            onClear={() => {
+              setText('');
+              timer.current.now('');
+            }}
+          />
           <QueueList queue={queue} onOpen={open} scope={showScope} />
         </>
       )}
     </>
+  );
+}
+
+// ----------------------------------------------------------------- search
+
+/**
+ * Type a word or two; the list narrows when the typing pauses (createSearchTimer). Enter searches
+ * at once. The (x) clears it and puts the cursor back in the box.
+ */
+function SearchBox({
+  text,
+  onType,
+  onSubmit,
+  onClear,
+}: {
+  text: string;
+  onType: (text: string) => void;
+  onSubmit: () => void;
+  onClear: () => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <form
+      className="a-search"
+      role="search"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit();
+      }}
+    >
+      <label htmlFor="v-search" className="a-sr">
+        {COPY.verify.searchLabel}
+      </label>
+      <AdminIcon name="magnifying-glass" size={20} />
+      <input
+        id="v-search"
+        ref={input}
+        type="text"
+        inputMode="search"
+        enterKeyHint="search"
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="off"
+        spellCheck={false}
+        maxLength={SEARCH_MAX}
+        placeholder={COPY.verify.searchPlaceholder}
+        value={text}
+        onChange={(e) => onType(e.target.value)}
+      />
+      {text && (
+        <button
+          type="button"
+          className="a-search__clear"
+          aria-label={COPY.verify.clearSearch}
+          onClick={() => {
+            onClear();
+            input.current?.focus();
+          }}
+        >
+          <AdminIcon name="x" size={18} />
+        </button>
+      )}
+    </form>
   );
 }
 
@@ -119,6 +208,8 @@ function QueueList({
 }) {
   const { state } = queue;
   const tabs = queueTabs(state.counts, state.total, state.kind);
+  const status = searchStatus(state);
+  const stale = isStale(state);
 
   return (
     <>
@@ -140,16 +231,41 @@ function QueueList({
 
       {state.phase === 'problem' && state.problem ? (
         <ProblemBlock problem={state.problem} onRetry={queue.retry} />
-      ) : state.phase === 'loading' || (state.items.length === 0 && state.nextCursor) ? (
+      ) : (state.phase === 'loading' && !stale) || (state.items.length === 0 && state.nextCursor) ? (
         <Skeleton />
       ) : state.items.length === 0 ? (
-        <StateBlock icon="sparkle" {...emptyMessage(state.kind)} />
+        <StateBlock
+          icon={state.shownQ ? 'magnifying-glass' : 'sparkle'}
+          {...emptyMessage(state.kind, state.shownQ, state.total)}
+        />
       ) : (
         <>
-          <p className="a-count" role="status">
-            {waitingLabel(state.total ?? state.items.length)}
-          </p>
-          <ul className="a-queue" aria-label={COPY.verify.title}>
+          {status ? (
+            <div
+              className={status.problem ? 'a-notice a-notice--problem' : 'a-count'}
+              role="status"
+            >
+              <p>{status.text}</p>
+              {status.problem && queue.online && (
+                <button
+                  type="button"
+                  className="a-btn a-btn--outline a-btn--sm"
+                  onClick={() => queue.search(state.q)}
+                >
+                  {COPY.verify.retry}
+                </button>
+              )}
+            </div>
+          ) : (
+            <p className="a-count" role="status">
+              {waitingLabel(state.total ?? state.items.length, state.shownQ)}
+            </p>
+          )}
+          <ul
+            className={stale ? 'a-queue a-queue--stale' : 'a-queue'}
+            aria-label={COPY.verify.title}
+            aria-busy={state.phase === 'loading'}
+          >
             {state.items.map((item) => (
               <li key={itemKey(item)}>
                 <QueueCard item={item} onOpen={onOpen} />
@@ -157,7 +273,7 @@ function QueueList({
             ))}
           </ul>
 
-          {state.nextCursor && (
+          {state.nextCursor && !stale && (
             <div className="a-more">
               {state.more === 'problem' && (
                 <p role="alert" className="a-error">

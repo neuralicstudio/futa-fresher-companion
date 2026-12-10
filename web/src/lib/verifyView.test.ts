@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
 import type { VerifyQueue, VerifyQueueCounts, VerifyQueueItem } from '../api/types';
 import { COPY } from './adminCopy';
@@ -8,9 +8,11 @@ import {
   buildVerifyRequest,
   busyBody,
   checkSource,
+  createSearchTimer,
   emptyMessage,
   formatDate,
   initialQueue,
+  isStale,
   itemKey,
   KINDS,
   needsRefill,
@@ -18,6 +20,10 @@ import {
   queueProblem,
   queueReducer,
   queueTabs,
+  SEARCH_MAX,
+  SEARCH_PAUSE_MS,
+  searchQuery,
+  searchStatus,
   SOURCE_MAX,
   sourceCount,
   sourceLine,
@@ -28,6 +34,9 @@ import {
   waitingLabel,
   type QueueView,
 } from './verifyView';
+import hookSource from './useVerifyQueue.ts?raw';
+import viewSource from './verifyView.ts?raw';
+import pageSource from '../pages/AdminVerify.tsx?raw';
 
 const ZERO: VerifyQueueCounts = {
   faculties: 0,
@@ -66,7 +75,7 @@ function page(items: VerifyQueueItem[], over: Partial<VerifyQueue> = {}): Verify
 function ready(items: VerifyQueueItem[], over: Partial<QueueView> = {}): QueueView {
   const loaded = queueReducer(initialQueue(), {
     type: 'loaded',
-    kind: 'all',
+    kind: 'all', q: '',
     page: page(items, { counts: { ...ZERO, courses: 2, lecturers: 1 }, total: 3 }),
   });
   return { ...loaded, ...over };
@@ -83,7 +92,7 @@ describe('the list reducer', () => {
   it('starts loading, and the first page makes it ready', () => {
     const state = queueReducer(initialQueue(), {
       type: 'loaded',
-      kind: 'all',
+      kind: 'all', q: '',
       page: page([item()], { next_cursor: 'abc' }),
     });
 
@@ -96,11 +105,11 @@ describe('the list reducer', () => {
   it('ignores a slow answer for a kind that is no longer chosen', () => {
     const chosen = queueReducer(initialQueue('all'), { type: 'select', kind: 'courses' });
 
-    const state = queueReducer(chosen, { type: 'loaded', kind: 'all', page: page([item()]) });
+    const state = queueReducer(chosen, { type: 'loaded', kind: 'all', q: '', page: page([item()]) });
 
     expect(state.phase).toBe('loading');
     expect(state.items).toEqual([]);
-    expect(queueReducer(chosen, { type: 'failed', kind: 'all', problem: { kind: 'error' } })).toBe(
+    expect(queueReducer(chosen, { type: 'failed', kind: 'all', q: '', problem: { kind: 'error' } })).toBe(
       chosen,
     );
   });
@@ -122,7 +131,7 @@ describe('the list reducer', () => {
   it('shows a problem, and Try again loads from the start', () => {
     const failed = queueReducer(initialQueue(), {
       type: 'failed',
-      kind: 'all',
+      kind: 'all', q: '',
       problem: { kind: 'offline' },
     });
 
@@ -138,7 +147,7 @@ describe('the list reducer', () => {
 
     const state = queueReducer(loading, {
       type: 'more-loaded',
-      kind: 'all',
+      kind: 'all', q: '',
       page: page([item({ id: 'b' }), item({ id: 'c' })], {
         counts: { ...ZERO, courses: 3 },
         total: 3,
@@ -154,7 +163,7 @@ describe('the list reducer', () => {
   it('keeps what is shown when loading more fails', () => {
     const first = ready([item({ id: 'a' })], { nextCursor: 'next', more: 'loading' });
 
-    const state = queueReducer(first, { type: 'more-failed', kind: 'all' });
+    const state = queueReducer(first, { type: 'more-failed', kind: 'all', q: '' });
 
     expect(state.more).toBe('problem');
     expect(state.items).toHaveLength(1);
@@ -503,5 +512,222 @@ describe('pressing "Mark verified"', () => {
     const outcome = await verifyItem(item(), 'HOD office', () => up, send);
 
     expect(outcome).toEqual({ kind: 'failed', problem: { message: COPY.verify.offlineBody } });
+  });
+});
+
+// ----------------------------------------------------------------- search (q)
+
+/** The list as the server answered a search for q. */
+function searched(q: string, items: VerifyQueueItem[], over: Partial<VerifyQueue> = {}): QueueView {
+  const asked = queueReducer(initialQueue(), { type: 'search', q });
+  return queueReducer(asked, { type: 'loaded', kind: 'all', q, page: page(items, over) });
+}
+
+describe('what is sent as q', () => {
+  it('is lowercase with single spaces, and the same words give the same q', () => {
+    expect(searchQuery('  Lecture   THEATRE ')).toBe('lecture theatre');
+    expect(searchQuery('lecture theatre')).toBe(searchQuery('LECTURE  theatre  '));
+  });
+
+  it('is nothing for empty, spaces or one character (one letter matches nearly everything)', () => {
+    expect(searchQuery('')).toBe('');
+    expect(searchQuery('    ')).toBe('');
+    expect(searchQuery(' a ')).toBe('');
+    expect(searchQuery('ab')).toBe('ab');
+    expect(searchQuery('ẹ̀')).toBe('ẹ̀'); // two characters: e and a tone mark
+  });
+
+  it('keeps only the six words the server reads, and never passes the contract limit', () => {
+    expect(searchQuery('a b c d e f g h')).toBe('a b c d e f');
+    expect(Array.from(searchQuery('x'.repeat(150))).length).toBe(SEARCH_MAX);
+  });
+});
+
+describe('waiting for the typing to pause', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('searches once, for the last words, when the typing pauses', () => {
+    vi.useFakeTimers();
+    const sent: string[] = [];
+    const timer = createSearchTimer((q) => sent.push(q));
+
+    for (const text of ['l', 'le', 'lec', 'lect', 'Lecture']) {
+      timer.typed(text);
+      vi.advanceTimersByTime(SEARCH_PAUSE_MS - 50);
+    }
+    expect(sent).toEqual([]);
+    vi.advanceTimersByTime(50);
+    expect(sent).toEqual(['lecture']);
+  });
+
+  it('searches at once on Enter or clear, and drops the pending one', () => {
+    vi.useFakeTimers();
+    const sent: string[] = [];
+    const timer = createSearchTimer((q) => sent.push(q));
+
+    timer.typed('mosq');
+    timer.now('mosque');
+    timer.typed('abiola');
+    timer.now('');
+    vi.advanceTimersByTime(SEARCH_PAUSE_MS * 2);
+
+    expect(sent).toEqual(['mosque', '']);
+  });
+
+  it('sends nothing after cancel (the screen closed)', () => {
+    vi.useFakeTimers();
+    const sent: string[] = [];
+    const timer = createSearchTimer((q) => sent.push(q));
+
+    timer.typed('crc');
+    timer.cancel();
+    vi.advanceTimersByTime(SEARCH_PAUSE_MS * 2);
+
+    expect(sent).toEqual([]);
+  });
+});
+
+describe('the list while searching', () => {
+  it('keeps the list on screen while a search loads, and says it is searching', () => {
+    const before = ready([item({ id: 'a' }), item({ id: 'b' })], { nextCursor: 'next' });
+
+    const state = queueReducer(before, { type: 'search', q: 'crc' });
+
+    expect(state.phase).toBe('loading');
+    expect(state.items.map((i) => i.id)).toEqual(['a', 'b']);
+    expect(isStale(state)).toBe(true);
+    expect(searchStatus(state)).toEqual({ text: COPY.verify.searching, problem: false });
+    // "Show more" of the old list would mix two searches: it waits for the new answer.
+    expect(queueReducer(state, { type: 'more-start' })).toBe(state);
+  });
+
+  it('shows the results in the order the server sent them, with the counts of matches', () => {
+    const before = ready([item({ id: 'a' })]);
+    const asked = queueReducer(before, { type: 'search', q: 'crc' });
+    const results = [item({ id: 'z', name: 'CRC' }), item({ id: 'b', name: 'A CRC hall' })];
+
+    const state = queueReducer(asked, {
+      type: 'loaded',
+      kind: 'all',
+      q: 'crc',
+      page: page(results, { counts: { ...ZERO, buildings: 2 }, total: 2, next_cursor: 'c2' }),
+    });
+
+    expect(state.items.map((i) => i.id)).toEqual(['z', 'b']);
+    expect(state.shownQ).toBe('crc');
+    expect(isStale(state)).toBe(false);
+    expect(searchStatus(state)).toBeNull();
+    expect(queueTabs(state.counts, state.total, state.kind)).toEqual([
+      { kind: 'all', label: 'All', count: 2 },
+      { kind: 'buildings', label: 'Buildings', count: 2 },
+    ]);
+    expect(waitingLabel(state.total!, state.shownQ)).toBe('2 match');
+  });
+
+  it('ignores a slow answer for words the admin has already changed', () => {
+    const first = queueReducer(ready([item({ id: 'a' })]), { type: 'search', q: 'lect' });
+    const second = queueReducer(first, { type: 'search', q: 'lecture' });
+
+    const late = queueReducer(second, {
+      type: 'loaded',
+      kind: 'all',
+      q: 'lect',
+      page: page([item({ id: 'old' })]),
+    });
+
+    expect(late).toBe(second);
+    expect(queueReducer(second, { type: 'failed', kind: 'all', q: 'lect', problem: { kind: 'error' } }))
+      .toBe(second);
+  });
+
+  it('offline: keeps the last list on screen and says clearly that search needs network', () => {
+    const asked = queueReducer(searched('mosque', [item({ id: 'm' })]), { type: 'search', q: 'crc' });
+
+    const state = queueReducer(asked, {
+      type: 'failed',
+      kind: 'all',
+      q: 'crc',
+      problem: { kind: 'offline' },
+    });
+
+    expect(state.phase).toBe('ready');
+    expect(state.items.map((i) => i.id)).toEqual(['m']);
+    expect(state.shownQ).toBe('mosque');
+    expect(searchStatus(state)).toEqual({ text: COPY.verify.searchOffline, problem: true });
+    // The same words again (network back, or Try again) do search again.
+    expect(queueReducer(state, { type: 'search', q: 'crc' }).phase).toBe('loading');
+  });
+
+  it('another failure keeps the list too, with a retry message', () => {
+    const asked = queueReducer(ready([item()]), { type: 'search', q: 'crc' });
+    const state = queueReducer(asked, { type: 'failed', kind: 'all', q: 'crc', problem: { kind: 'error' } });
+
+    expect(state.items).toHaveLength(1);
+    expect(searchStatus(state)?.text).toBe(COPY.verify.searchFailed);
+  });
+
+  it('with nothing on screen yet, a search loads like a new tab (and fails like one)', () => {
+    const state = queueReducer(initialQueue(), { type: 'search', q: 'crc' });
+    expect(state.phase).toBe('loading');
+    expect(state.q).toBe('crc');
+
+    const failed = queueReducer(state, { type: 'failed', kind: 'all', q: 'crc', problem: { kind: 'offline' } });
+    expect(failed.phase).toBe('problem');
+    expect(failed.problem).toEqual({ kind: 'offline' });
+  });
+
+  it('the same words again do nothing; clearing goes back to the whole queue', () => {
+    const state = searched('crc', [item()]);
+    expect(queueReducer(state, { type: 'search', q: 'crc' })).toBe(state);
+
+    const cleared = queueReducer(state, { type: 'search', q: '' });
+    expect(cleared.phase).toBe('loading');
+    expect(cleared.q).toBe('');
+  });
+
+  it('changing tab keeps the words, and the answer must be for both', () => {
+    const state = queueReducer(searched('ada', [item()]), { type: 'select', kind: 'lecturers' });
+    expect(state.q).toBe('ada');
+
+    const wrongWords = queueReducer(state, { type: 'loaded', kind: 'lecturers', q: '', page: page([item()]) });
+    expect(wrongWords).toBe(state);
+    const right = queueReducer(state, { type: 'loaded', kind: 'lecturers', q: 'ada', page: page([item()]) });
+    expect(right.phase).toBe('ready');
+  });
+
+  it('"Show more" adds pages of the same search only', () => {
+    const first = searched('crc', [item({ id: 'a' })], { next_cursor: 'c2' });
+    const loading = queueReducer(first, { type: 'more-start' });
+
+    const otherWords = queueReducer(loading, {
+      type: 'more-loaded', kind: 'all', q: 'mosque', page: page([item({ id: 'x' })]),
+    });
+    const same = queueReducer(loading, {
+      type: 'more-loaded', kind: 'all', q: 'crc', page: page([item({ id: 'b' })]),
+    });
+
+    expect(otherWords).toBe(loading);
+    expect(same.items.map((i) => i.id)).toEqual(['a', 'b']);
+  });
+
+  it('says nothing matched, in Pidgin, with the words, and points to other tabs', () => {
+    expect(emptyMessage('all', 'zzz', 0)).toEqual({
+      title: COPY.verify.noMatchTitle,
+      body: 'We search “zzz” well well, even check under the table. Nothing show. Check the spelling or try another word.',
+    });
+    expect(emptyMessage('courses', 'ada', 3).body).toBe(
+      'Nothing for this tab, but 3 match “ada” for other tabs. Check All.',
+    );
+    expect(emptyMessage('all').title).toBe(COPY.verify.emptyTitle); // no search: as before
+  });
+});
+
+describe('the search words are never stored', () => {
+  it('the queue hook, the view and the page use no storage, URL, history or logs', () => {
+    for (const source of [hookSource, viewSource, pageSource]) {
+      expect(source).not.toMatch(
+        /localStorage|sessionStorage|indexedDB|Dexie|offline\.ts|console\.|history\.|useSearchParams|navigate\(/,
+      );
+    }
   });
 });

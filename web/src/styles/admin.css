@@ -85,6 +85,27 @@
   font-size: 0.75rem; font-weight: 700; background: var(--color-gold); color: var(--color-on-gold);
 }
 
+/* Search: a 56px pill (COMPONENTS.md "Search") with a magnifier, the input and a clear (x). */
+.admin-ui .a-search {
+  display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 0 4px 0 16px; margin-bottom: 16px;
+  background: var(--color-card-2); border: 1.5px solid var(--color-field-edge); border-radius: 999px;
+  color: var(--color-muted);
+}
+.admin-ui .a-search:focus-within {
+  border-color: var(--color-gold); outline: 2px solid var(--color-focus); outline-offset: 2px;
+}
+.admin-ui .a-search input {
+  flex: 1; min-width: 0; min-height: 48px; border: 0; background: transparent; font: inherit;
+  color: var(--color-text); outline: none;
+}
+.admin-ui .a-search__clear {
+  display: inline-grid; place-items: center; width: 44px; height: 44px; flex: none; border: 0;
+  border-radius: 999px; background: transparent; color: var(--color-text); cursor: pointer;
+}
+/* The list from before stays while a new search loads (or cannot run), dimmed. */
+.admin-ui .a-queue--stale { opacity: 0.6; }
+.admin-ui .a-notice--problem { display: grid; gap: 8px; justify-items: start; border-color: var(--color-red); }
+
 /* Filters */
 .admin-ui .a-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 .admin-ui .a-filter {

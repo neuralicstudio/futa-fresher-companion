@@ -28,6 +28,64 @@ export type KindFilter = 'all' | VerifiableEntityType;
 /** The server stores at most this many characters of a source (decision 9). */
 export const SOURCE_MAX = 300;
 
+// ----------------------------------------------------------------- search (q)
+// The words are only ever in memory: never in storage, the URL or a log (decision 10).
+
+/** The contract's limit for q (a longer q is 422). The input stops at this length. */
+export const SEARCH_MAX = 100;
+/** The server uses only the first six words, so more never change the answer. */
+export const SEARCH_MAX_WORDS = 6;
+/** Fewer characters than this is not a search yet: one letter matches nearly everything. */
+export const SEARCH_MIN = 2;
+/** How long the typing must pause before we ask the server. Saves data on a slow network. */
+export const SEARCH_PAUSE_MS = 400;
+
+/**
+ * What to send as q for what the admin typed: lowercase, single spaces, the first six words (the
+ * server ignores case and anything after six words, so these never need a new call). '' means
+ * no search: empty, spaces only, or shorter than SEARCH_MIN.
+ */
+export function searchQuery(text: string): string {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean).slice(0, SEARCH_MAX_WORDS);
+  const q = Array.from(words.join(' ')).slice(0, SEARCH_MAX).join('');
+  return Array.from(q).length >= SEARCH_MIN ? q : '';
+}
+
+export interface SearchTimer {
+  /** The admin typed: search when they pause for SEARCH_PAUSE_MS. */
+  typed(text: string): void;
+  /** Search now (Enter, or the clear button). */
+  now(text: string): void;
+  /** Forget a pending search (the screen is closing). */
+  cancel(): void;
+}
+
+/** Waits for the typing to pause, then calls onSearch with the q to send (see searchQuery). */
+export function createSearchTimer(
+  onSearch: (q: string) => void,
+  pauseMs: number = SEARCH_PAUSE_MS,
+): SearchTimer {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cancel = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+  };
+  return {
+    typed(text) {
+      cancel();
+      timer = setTimeout(() => {
+        timer = undefined;
+        onSearch(searchQuery(text));
+      }, pauseMs);
+    },
+    now(text) {
+      cancel();
+      onSearch(searchQuery(text));
+    },
+    cancel,
+  };
+}
+
 // ----------------------------------------------------------------- the list
 
 export type QueueProblemKind = 'offline' | 'forbidden' | 'busy' | 'error';
@@ -40,6 +98,12 @@ export interface QueueProblem {
 
 export interface QueueView {
   kind: KindFilter;
+  /** The search asked for ('' when none). The next page load uses it. */
+  q: string;
+  /** The search the items and counts on screen are for. Differs from q while a new one loads. */
+  shownQ: string;
+  /** A search that could not run (offline, error). The last list stays on screen. */
+  searchProblem: QueueProblem | null;
   /** `loading` until the first page of the chosen kind arrives. */
   phase: 'loading' | 'ready' | 'problem';
   problem: QueueProblem | null;
@@ -51,9 +115,12 @@ export interface QueueView {
   more: 'idle' | 'loading' | 'problem';
 }
 
-export function initialQueue(kind: KindFilter = 'all'): QueueView {
+export function initialQueue(kind: KindFilter = 'all', q = ''): QueueView {
   return {
     kind,
+    q,
+    shownQ: q,
+    searchProblem: null,
     phase: 'loading',
     problem: null,
     items: [],
@@ -64,33 +131,49 @@ export function initialQueue(kind: KindFilter = 'all'): QueueView {
   };
 }
 
+// Every answer says which kind and which q it was for, so a late one can be recognised.
 export type QueueAction =
   | { type: 'select'; kind: KindFilter }
   | { type: 'retry' }
-  | { type: 'loaded'; kind: KindFilter; page: VerifyQueue }
-  | { type: 'failed'; kind: KindFilter; problem: QueueProblem }
+  | { type: 'search'; q: string }
+  | { type: 'loaded'; kind: KindFilter; q: string; page: VerifyQueue }
+  | { type: 'failed'; kind: KindFilter; q: string; problem: QueueProblem }
   | { type: 'more-start' }
-  | { type: 'more-loaded'; kind: KindFilter; page: VerifyQueue }
-  | { type: 'more-failed'; kind: KindFilter }
+  | { type: 'more-loaded'; kind: KindFilter; q: string; page: VerifyQueue }
+  | { type: 'more-failed'; kind: KindFilter; q: string }
   | { type: 'removed'; item: VerifyQueueItem };
 
 /**
- * Every change to the list goes through here. An answer for a kind that is no longer chosen is
- * ignored (a slow response must not overwrite the tab the admin moved to).
+ * Every change to the list goes through here. An answer for a kind or a search that is no longer
+ * chosen is ignored (a slow response must not overwrite the tab or the words the admin moved to).
  */
 export function queueReducer(state: QueueView, action: QueueAction): QueueView {
   switch (action.type) {
     case 'select':
       if (action.kind === state.kind && state.phase !== 'problem') return state;
-      return { ...initialQueue(action.kind), counts: state.counts, total: state.total };
+      return {
+        ...initialQueue(action.kind, state.q),
+        shownQ: state.shownQ,
+        counts: state.counts,
+        total: state.total,
+      };
     case 'retry':
-      return { ...initialQueue(state.kind), counts: state.counts, total: state.total };
+      return {
+        ...initialQueue(state.kind, state.q),
+        shownQ: state.shownQ,
+        counts: state.counts,
+        total: state.total,
+      };
+    case 'search':
+      return search(state, action.q);
     case 'loaded':
-      if (action.kind !== state.kind) return state;
+      if (action.kind !== state.kind || action.q !== state.q) return state;
       return {
         ...state,
         phase: 'ready',
         problem: null,
+        searchProblem: null,
+        shownQ: action.q,
         items: action.page.items,
         counts: action.page.counts,
         total: action.page.total,
@@ -98,12 +181,16 @@ export function queueReducer(state: QueueView, action: QueueAction): QueueView {
         more: 'idle',
       };
     case 'failed':
-      if (action.kind !== state.kind) return state;
+      if (action.kind !== state.kind || action.q !== state.q) return state;
+      if (state.items.length > 0) {
+        // A search could not run: keep the list that is on screen and say why next to it.
+        return { ...state, phase: 'ready', searchProblem: action.problem };
+      }
       return { ...state, phase: 'problem', problem: action.problem, items: [], nextCursor: null };
     case 'more-start':
-      return state.nextCursor ? { ...state, more: 'loading' } : state;
+      return state.nextCursor && !isStale(state) ? { ...state, more: 'loading' } : state;
     case 'more-loaded': {
-      if (action.kind !== state.kind) return state;
+      if (!isAnswerForShownList(state, action)) return state;
       const seen = new Set(state.items.map((item) => itemKey(item)));
       const fresh = action.page.items.filter((item) => !seen.has(itemKey(item)));
       return {
@@ -116,10 +203,51 @@ export function queueReducer(state: QueueView, action: QueueAction): QueueView {
       };
     }
     case 'more-failed':
-      return action.kind === state.kind ? { ...state, more: 'problem' } : state;
+      return isAnswerForShownList(state, action) ? { ...state, more: 'problem' } : state;
     case 'removed':
       return removeItem(state, action.item);
   }
+}
+
+/**
+ * A new search. The list on screen stays until the answer comes (no blank flash on a slow
+ * network); with nothing on screen it loads like a new tab. The same q again does nothing, unless
+ * the last try failed (then it is the retry).
+ */
+function search(state: QueueView, q: string): QueueView {
+  if (q === state.q && state.phase !== 'problem' && !state.searchProblem) return state;
+  if (state.items.length === 0) {
+    return {
+      ...initialQueue(state.kind, q),
+      shownQ: state.shownQ,
+      counts: state.counts,
+      total: state.total,
+    };
+  }
+  return { ...state, q, phase: 'loading', problem: null, searchProblem: null, more: 'idle' };
+}
+
+/** "Show more" answers count only for the list on screen, with no newer search under way. */
+function isAnswerForShownList(state: QueueView, action: { kind: KindFilter; q: string }): boolean {
+  return action.kind === state.kind && action.q === state.shownQ && state.q === state.shownQ;
+}
+
+/** The list on screen is from an earlier search, and a new one is loading or could not run. */
+export function isStale(state: QueueView): boolean {
+  return state.items.length > 0 && state.q !== state.shownQ;
+}
+
+/** A line next to the list while a search is under way or could not run, or null. */
+export function searchStatus(state: QueueView): { text: string; problem: boolean } | null {
+  if (state.searchProblem) {
+    const text =
+      state.searchProblem.kind === 'offline' ? COPY.verify.searchOffline : COPY.verify.searchFailed;
+    return { text, problem: true };
+  }
+  if (state.phase === 'loading' && isStale(state)) {
+    return { text: COPY.verify.searching, problem: false };
+  }
+  return null;
 }
 
 export function itemKey(item: Pick<VerifyQueueItem, 'entity_type' | 'id'>): string {
@@ -173,8 +301,24 @@ export function queueTabs(
   return tabs;
 }
 
-/** The empty-queue message depends on whether the whole queue or one kind is empty. */
-export function emptyMessage(selected: KindFilter): { title: string; body: string } {
+/**
+ * The empty message depends on whether the whole queue or one kind is empty, and on a search:
+ * then it says nothing matched (and, on a kind's tab, how many matched in other kinds).
+ */
+export function emptyMessage(
+  selected: KindFilter,
+  q = '',
+  total: number | null = null,
+): { title: string; body: string } {
+  if (q) {
+    const elsewhere = selected !== 'all' && total ? total : 0;
+    return {
+      title: COPY.verify.noMatchTitle,
+      body: elsewhere
+        ? fill(COPY.verify.noMatchOtherKinds, { q, n: elsewhere })
+        : fill(COPY.verify.noMatchBody, { q }),
+    };
+  }
   return {
     title: COPY.verify.emptyTitle,
     body: selected === 'all' ? COPY.verify.emptyBody : COPY.verify.emptyKind,
@@ -187,8 +331,9 @@ export function badgeText(total: number | null): string | null {
   return total > 99 ? '99+' : String(total);
 }
 
-export function waitingLabel(total: number): string {
-  return fill(COPY.verify.queueCount, { n: total });
+/** "12 waiting", or "4 match" while the list shows a search. */
+export function waitingLabel(total: number, q = ''): string {
+  return fill(q ? COPY.verify.searchCount : COPY.verify.queueCount, { n: total });
 }
 
 // ----------------------------------------------------------------- one card
