@@ -35,16 +35,26 @@ import {
   type PhotoCategory,
   type SabiGeoPlace,
 } from '../components/map/sabiPlaces';
+import {
+  filterCampusBuildings,
+  matchesNormalizedQuery,
+  type CampusDirectoryCategory,
+} from '../lib/campusSearch';
 import { useCollection, type Offline } from '../lib/useCollection';
 
 const readBuildings = (offline: Offline) => offline.listBuildings();
 
-const CATEGORIES: { key: PhotoCategory; label: string }[] = [
-  { key: 'all', label: 'All places' },
-  { key: 'lecture', label: 'Lecture Halls' },
-  { key: 'faculty', label: 'Schools' },
-  { key: 'walkway', label: 'Walkways & Nearby' },
-  { key: 'landmark', label: 'Gate & Senate' },
+const DIRECTORY_CATEGORIES: {
+  key: CampusDirectoryCategory;
+  label: string;
+  mapCategory: PhotoCategory;
+}[] = [
+  { key: 'all', label: 'All places', mapCategory: 'all' },
+  { key: 'lecture', label: 'Lecture Halls', mapCategory: 'lecture' },
+  { key: 'faculty', label: 'Schools', mapCategory: 'faculty' },
+  { key: 'hostel', label: 'Hostels', mapCategory: 'all' },
+  { key: 'facilities', label: 'Library & Facilities', mapCategory: 'all' },
+  { key: 'landmark', label: 'Gates & Landmarks', mapCategory: 'landmark' },
 ];
 
 const FRESHER_TASKS = [
@@ -82,6 +92,7 @@ export default function MapPage() {
   const [selectedId, setSelectedId] = useState<string>('main-gate');
   const [shotIndex, setShotIndex] = useState<number>(0);
   const [activeCategory, setActiveCategory] = useState<PhotoCategory>('all');
+  const [directoryCategory, setDirectoryCategory] = useState<CampusDirectoryCategory>('all');
   const [search, setSearch] = useState<string>('');
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
   const [routeStartId, setRouteStartId] = useState<string | null>('main-gate');
@@ -177,21 +188,18 @@ export default function MapPage() {
     return { landmarksAndSchools, lectureHalls, walkways };
   }, []);
 
-  // Filter Sabi photo-nodes by category + search query
-  const filteredPlaces = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return SABI_PLACES.filter((p) => {
-      if (activeCategory !== 'all' && p.category !== activeCategory) return false;
-      if (!q) return true;
-      return (
-        p.name.toLowerCase().includes(q) ||
-        p.shortLabel.toLowerCase().includes(q) ||
-        p.zone.toLowerCase().includes(q) ||
-        p.description.toLowerCase().includes(q) ||
-        p.shots.some((s) => s.label.toLowerCase().includes(q))
-      );
-    });
-  }, [activeCategory, search]);
+  // Filter Sabi photo-nodes by category + normalized search query
+  const filteredPlaces = useMemo(
+    () =>
+      SABI_PLACES.filter((p) => {
+        if (activeCategory !== 'all' && p.category !== activeCategory) return false;
+        return matchesNormalizedQuery(
+          `${p.name} ${p.shortLabel} ${p.zone} ${p.description} ${p.shots.map((s) => s.label).join(' ')}`,
+          search,
+        );
+      }),
+    [activeCategory, search],
+  );
 
   const selectedPlace = useMemo(
     () => SABI_PLACES.find((p) => p.id === selectedId) ?? filteredPlaces[0] ?? SABI_PLACES[0],
@@ -240,31 +248,19 @@ export default function MapPage() {
     return `${from} → ${to} · ${formatWalkTime(routeResult.totalDistanceM)}`;
   }, [routeResult]);
 
-  // Synced buildings from Dexie that are >65m from any existing Sabi geo-node
-  const extraBuildings = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return buildings.filter((b) => {
-      const hasMatchNearby = SABI_PLACES.some((p) => distanceMeters(b, p) < 65);
-      if (hasMatchNearby) return false;
-      if (!q) return true;
-      return (
-        b.name.toLowerCase().includes(q) ||
-        b.type.toLowerCase().includes(q) ||
-        (b.description?.toLowerCase().includes(q) ?? false)
-      );
-    });
-  }, [buildings, search]);
+  const filteredBuildings = useMemo(
+    () => filterCampusBuildings(buildings, search, directoryCategory),
+    [buildings, search, directoryCategory],
+  );
 
-  const filteredBuildings = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return buildings;
-    return buildings.filter(
-      (b) =>
-        b.name.toLowerCase().includes(q) ||
-        b.type.toLowerCase().includes(q) ||
-        (b.description?.toLowerCase().includes(q) ?? false),
-    );
-  }, [buildings, search]);
+  // Synced buildings from Dexie that are >65m from any existing Sabi geo-node
+  const extraBuildings = useMemo(
+    () =>
+      filteredBuildings.filter(
+        (b) => !SABI_PLACES.some((p) => distanceMeters(b, p) < 65),
+      ),
+    [filteredBuildings],
+  );
 
   function selectPlace(place: SabiGeoPlace, openPov = false) {
     setSelectedId(place.id);
@@ -280,12 +276,10 @@ export default function MapPage() {
   function findNearestPlace(lat: number, lng: number, nameHint?: string): SabiGeoPlace {
     if (nameHint) {
       const lower = nameHint.toLowerCase();
-      const byName = SABI_PLACES.find(
-        (p) =>
-          p.name.toLowerCase().includes(lower) ||
-          lower.includes(p.shortLabel.toLowerCase()),
+      const byExactName = SABI_PLACES.find(
+        (p) => p.name.toLowerCase() === lower || p.name.toLowerCase().includes(lower),
       );
-      if (byName) return byName;
+      if (byExactName) return byExactName;
     }
     let best = SABI_PLACES[0];
     let bestDist = Infinity;
@@ -306,6 +300,9 @@ export default function MapPage() {
     setDrawerOpen(false);
     setRouteEstimate(null);
     setViewMode('pov');
+    if (target.name.toLowerCase() !== b.name.toLowerCase()) {
+      showToast(`${b.name} · nearest photo: ${target.shortLabel}`);
+    }
 
     void apiGet<RouteResponse>('/campus/route', {
       from_lat: 7.3011,
@@ -899,7 +896,7 @@ export default function MapPage() {
           </section>
 
           {/* Illustrated Campus Road Map */}
-          {filteredPlaces.length === 0 ? (
+          {filteredPlaces.length === 0 && extraBuildings.length === 0 ? (
             <EmptyState title="No matching photo locations">
               <p className="muted">Try clearing your search or switching back to All places.</p>
             </EmptyState>
@@ -964,13 +961,21 @@ export default function MapPage() {
           />
 
           {/* Lower Browse & Synced Campus Directory */}
-          <div className="section-head" style={{ marginTop: 18, marginBottom: 10 }}>
+          <div
+            className="section-head geomap-directory-head"
+            style={{ marginTop: 18, marginBottom: 10 }}
+          >
             <div>
               <h3 style={{ fontSize: '16px' }}>Browse all campus spots</h3>
               <p style={{ fontSize: '11px', color: 'var(--muted)' }}>
                 Filter the map or search saved offline buildings
               </p>
             </div>
+            {state === 'ready' && (
+              <span className="geomap-directory-count" aria-live="polite">
+                Showing {filteredBuildings.length} of {buildings.length} campus places
+              </span>
+            )}
           </div>
 
           <div className="search-input-box" style={{ marginBottom: 10 }}>
@@ -979,18 +984,21 @@ export default function MapPage() {
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search ETF, LT 1, SLIT, SEMS, SBMS, 3-in-1, walkway…"
-              aria-label="Search campus photo locations"
+              placeholder="Search ETF, LT 1, Library, Abiola Hostel, Clinic, South Gate…"
+              aria-label="Search campus buildings and photo locations"
             />
           </div>
 
           <div className="chip-row" style={{ marginBottom: 12 }}>
-            {CATEGORIES.map((cat) => (
+            {DIRECTORY_CATEGORIES.map((cat) => (
               <button
                 key={cat.key}
                 type="button"
-                className={`chip-pill${activeCategory === cat.key ? ' is-active' : ''}`}
-                onClick={() => setActiveCategory(cat.key)}
+                className={`chip-pill${directoryCategory === cat.key ? ' is-active' : ''}`}
+                onClick={() => {
+                  setDirectoryCategory(cat.key);
+                  setActiveCategory(cat.mapCategory);
+                }}
               >
                 {cat.label}
               </button>

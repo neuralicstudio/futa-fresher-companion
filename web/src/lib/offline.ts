@@ -50,7 +50,7 @@ export const db = new CompanionDB();
 
 // Bump this when the fixture seed or the shape of a cached record changes, so
 // existing installs drop their stale cache and re-seed from scratch.
-const SEED_VERSION = '2026-10-13-futa-unverified-mocks';
+const SEED_VERSION = '2026-12-10-luta-campus-v2';
 
 /**
  * Force the next sync to be a full one when the seed version has moved on.

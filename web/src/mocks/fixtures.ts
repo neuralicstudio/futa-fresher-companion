@@ -21,6 +21,8 @@ const unverifiedMock = { status: 'unverified' as const, source: 'UI Mock Fixture
 const unverifiedHod = { status: 'unverified' as const, source: 'Sample HOD Noticeboard (Unverified)' };
 const unverifiedSug = { status: 'unverified' as const, source: 'Sample SUG Circular (Unverified)' };
 const unverifiedNoticeboard = { status: 'unverified' as const, source: 'Sample Noticeboard (Unverified)' };
+const unverifiedSabiSurvey = { status: 'unverified' as const, source: 'Field photo survey (Sabi EXIF GPS)' };
+const unverifiedOsm = { status: 'unverified' as const, source: 'OpenStreetMap (ODbL, unverified)' };
 
 const SOC_ID = '00000000-0000-4000-8000-000000000001';
 const SESE_ID = '00000000-0000-4000-8000-000000000002';
@@ -861,6 +863,496 @@ export const buildings: Building[] = [
     lat: 7.3049,
     lng: 5.1386,
     verification: unverifiedHod,
+    updated_at: now,
+  },
+  // Gates (2 added -> 3 total)
+  {
+    id: '00000000-0000-4000-8000-000000000106',
+    name: 'FUTA South Gate',
+    type: 'gate',
+    description:
+      'Southern campus entrance along Akure–Ilesha expressway serving Obakekere, Health Centre & Akindeko Hall.',
+    lat: 7.293098,
+    lng: 5.149719,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000107',
+    name: 'FUTA West Gate',
+    type: 'gate',
+    description:
+      'Western campus access gate near New Female/Male Hostels and academic corridors.',
+    lat: 7.294086,
+    lng: 5.136387,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  // Lecture Halls & Auditoriums (13 added -> 14 total)
+  {
+    id: '00000000-0000-4000-8000-000000000108',
+    name: 'LT 1 (Lecture Theatre 1)',
+    type: 'lecture_hall',
+    description:
+      'Large tiered lecture theatre west of ETF, commonly used for 100L general classes.',
+    lat: 7.302594,
+    lng: 5.134703,
+    verification: unverifiedSabiSurvey,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000109',
+    name: 'LT 2 (Lecture Theatre 2)',
+    type: 'lecture_hall',
+    description:
+      'Tiered general lecture theatre immediately adjacent to LT 1 in the north academic core.',
+    lat: 7.30255,
+    lng: 5.134615,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000110',
+    name: 'New 1,000-Capacity Auditorium (New 1K Cap)',
+    type: 'lecture_hall',
+    description:
+      'Modern high-roof 1,000-seat auditorium directly beside the School of Physical Sciences (SPS).',
+    lat: 7.29812,
+    lng: 5.13173,
+    verification: unverifiedSabiSurvey,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000111',
+    name: 'Old 1,000-Capacity Auditorium & FBN Hall',
+    type: 'lecture_hall',
+    description:
+      'Twin large 100L lecture halls beside the 1K Cap & 3-in-1 central plaza.',
+    lat: 7.29816,
+    lng: 5.132815,
+    verification: unverifiedSabiSurvey,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000112',
+    name: '3-in-1 Complex (Halls A, B, C)',
+    type: 'lecture_hall',
+    description:
+      'Cluster of three side-by-side lecture halls labeled A, B, and C between Old 1K Cap and New 1K Cap.',
+    lat: 7.298186,
+    lng: 5.132285,
+    verification: unverifiedSabiSurvey,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000113',
+    name: '3-in-1 (SLS)',
+    type: 'lecture_hall',
+    description:
+      'School of Life Sciences 3-in-1 lecture block along the central brick footpath.',
+    lat: 7.300689,
+    lng: 5.134242,
+    verification: unverifiedSabiSurvey,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000114',
+    name: '2-in-1 Lecture Theatre (A & B)',
+    type: 'lecture_hall',
+    description:
+      'Paired lecture halls A & B in the SEMS and Old SET academic corridor.',
+    lat: 7.298113,
+    lng: 5.136567,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000115',
+    name: 'GNS Building',
+    type: 'lecture_hall',
+    description:
+      'General Studies (GNS) lecture building west of SAAT Annex and north of FBN.',
+    lat: 7.299108,
+    lng: 5.132956,
+    verification: unverifiedSabiSurvey,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000116',
+    name: 'T.I. Francis Auditorium',
+    type: 'lecture_hall',
+    description:
+      'Major campus auditorium used for orientations, matriculation briefings, and large 100L classes.',
+    lat: 7.301342,
+    lng: 5.138073,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000117',
+    name: 'Hilltop Auditorium',
+    type: 'lecture_hall',
+    description:
+      'Large lecture auditorium on the Obanla ridge near the sports complex and Albert Ilemobade Library.',
+    lat: 7.305347,
+    lng: 5.136158,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000118',
+    name: 'Bukar Ibrahim Lecture Theatre',
+    type: 'lecture_hall',
+    description:
+      'Dedicated lecture theatre east of SEMS Phase 1 beside the 2-in-1 corridor.',
+    lat: 7.298038,
+    lng: 5.136172,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000119',
+    name: 'CCE Lecture Hall',
+    type: 'lecture_hall',
+    description:
+      'Center for Continuing Education lecture hall north of SIMME and east of Library.',
+    lat: 7.304434,
+    lng: 5.135629,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000120',
+    name: 'First Bank Lecture Theatre',
+    type: 'lecture_hall',
+    description:
+      'First Bank sponsored lecture theatre (FBN Hall) near Old 1K Cap and 3-in-1 plaza.',
+    lat: 7.297894,
+    lng: 5.132969,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  // All 10 Schools + Key Annexes (11 added -> 12 total)
+  {
+    id: '00000000-0000-4000-8000-000000000121',
+    name: 'School of Electrical & Systems Engineering (SESE)',
+    type: 'faculty',
+    description:
+      'SESE engineering building west of SPS on the western academic flank.',
+    lat: 7.298913,
+    lng: 5.130747,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000122',
+    name: 'School of Infrastructural, Minerals & Manufacturing Engineering (SIMME)',
+    type: 'faculty',
+    description:
+      'Multi-wing engineering complex uphill north of ETF Lecture Theatre.',
+    lat: 7.303014,
+    lng: 5.136061,
+    verification: unverifiedSabiSurvey,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000123',
+    name: 'School of Agriculture & Agricultural Technology (SAAT Complex)',
+    type: 'faculty',
+    description:
+      'Main SAAT faculty complex facing the tarred Obanla road south of ETF.',
+    lat: 7.301439,
+    lng: 5.135868,
+    verification: unverifiedSabiSurvey,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000124',
+    name: 'SAAT Annex',
+    type: 'faculty',
+    description:
+      'SAAT Annex classrooms and offices beside GNS Building and the 1K Cap plaza.',
+    lat: 7.298986,
+    lng: 5.133531,
+    verification: unverifiedSabiSurvey,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000125',
+    name: 'School of Earth & Mineral Sciences (SEMS)',
+    type: 'faculty',
+    description:
+      'Arched SEMS faculty building beside the 2-in-1 A&B lecture halls.',
+    lat: 7.29855,
+    lng: 5.135648,
+    verification: unverifiedSabiSurvey,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000126',
+    name: 'School of Environmental Technology (SET Phase 2)',
+    type: 'faculty',
+    description:
+      'Newer SET Phase 2 studios and departmental offices east of Old SET.',
+    lat: 7.299682,
+    lng: 5.137071,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000127',
+    name: 'Old SET Building',
+    type: 'faculty',
+    description:
+      'Original School of Environmental Technology block right off the main road east of SEMS.',
+    lat: 7.298889,
+    lng: 5.136383,
+    verification: unverifiedSabiSurvey,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000128',
+    name: 'School of Logistics & Innovation Technology (SLIT)',
+    type: 'faculty',
+    description:
+      'Two-story SLIT main block west of SEMS and south of SAAT Annex.',
+    lat: 7.298312,
+    lng: 5.13487,
+    verification: unverifiedSabiSurvey,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000129',
+    name: 'School of Life Sciences (SLS)',
+    type: 'faculty',
+    description:
+      'SLS faculty block housing Biology, Biochemistry, Microbiology, and Biotechnology.',
+    lat: 7.301986,
+    lng: 5.133965,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000130',
+    name: 'School of Physical Sciences (SPS)',
+    type: 'faculty',
+    description:
+      'Physical Sciences faculty complex directly west of New 1,000-Capacity Auditorium.',
+    lat: 7.298194,
+    lng: 5.131656,
+    verification: unverifiedSabiSurvey,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000131',
+    name: 'School of Basic Medical Sciences (SBMS / College of Health Sciences)',
+    type: 'faculty',
+    description:
+      'Medical sciences complex at the southwest end of SPS Way.',
+    lat: 7.297241,
+    lng: 5.131287,
+    verification: unverifiedSabiSurvey,
+    updated_at: now,
+  },
+  // Library, Admin & ICT (5 added -> 7 total)
+  {
+    id: '00000000-0000-4000-8000-000000000132',
+    name: 'Albert Ilemobade Library',
+    type: 'library',
+    description:
+      'Main university library with reading halls, e-library wing, and 100L library card registration desk.',
+    lat: 7.304011,
+    lng: 5.134428,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000133',
+    name: 'Old Senate Building',
+    type: 'admin',
+    description:
+      'Historic administrative block adjacent to the New Senate Building.',
+    lat: 7.302446,
+    lng: 5.138988,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000134',
+    name: 'Student Affairs Building',
+    type: 'admin',
+    description:
+      'Handles hostel allocation clearance, student welfare, ID cards, and NYSC mobilization.',
+    lat: 7.300916,
+    lng: 5.138306,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000135',
+    name: 'Postgraduate School',
+    type: 'admin',
+    description:
+      'School of Postgraduate Studies administrative block near SLIT and CESRA.',
+    lat: 7.298959,
+    lng: 5.13499,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000136',
+    name: "Students' Union Building (SUB)",
+    type: 'admin',
+    description:
+      'SUG headquarters, student union offices, shuttle fare noticeboard, and campus hub.',
+    lat: 7.304302,
+    lng: 5.139534,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  // Hostels (6 added)
+  {
+    id: '00000000-0000-4000-8000-000000000137',
+    name: 'Abiola Hall',
+    type: 'hostel',
+    description:
+      'M.K.O. Abiola undergraduate hall of residence (Blocks 1–3) on the eastern hostel strip.',
+    lat: 7.304122,
+    lng: 5.142284,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000138',
+    name: 'Akindeko Hall',
+    type: 'hostel',
+    description:
+      'Undergraduate hall of residence at Obakekere near South Gate and the Health Centre.',
+    lat: 7.294943,
+    lng: 5.148301,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000139',
+    name: 'Jibowu Hall & Annexes',
+    type: 'hostel',
+    description:
+      'Female undergraduate hall and Annexes 1–3 adjacent to Abiola Hall.',
+    lat: 7.304682,
+    lng: 5.141979,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000140',
+    name: 'Adeniyi Hostel',
+    type: 'hostel',
+    description:
+      'Prof. Peter Adeniyi Male Hostel south of Abiola Hall along the eastern hostel road.',
+    lat: 7.301936,
+    lng: 5.143128,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000141',
+    name: 'Jadesola Hostel',
+    type: 'hostel',
+    description:
+      'Prof. Jadesola Female Hostel opposite Adeniyi Hostel on the eastern residential zone.',
+    lat: 7.301978,
+    lng: 5.14392,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000142',
+    name: 'FUTASCOOP Hostel',
+    type: 'hostel',
+    description:
+      'FUTASCOOP student residential hostel complex south of Adeniyi & Jadesola halls.',
+    lat: 7.300936,
+    lng: 5.143297,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  // Health, Sports, Food & Worship (7 added)
+  {
+    id: '00000000-0000-4000-8000-000000000143',
+    name: 'University Health Centre (FUTA Clinic)',
+    type: 'health',
+    description:
+      'Campus medical clinic near South Gate & Obakekere for 100L medical screening and outpatient care.',
+    lat: 7.295761,
+    lng: 5.149381,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000144',
+    name: 'FUTA Main Sports Pitch',
+    type: 'sports',
+    description:
+      'Main university stadium pitch and spectator stand north of the Senate and Library road.',
+    lat: 7.305452,
+    lng: 5.1372,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000145',
+    name: 'Indoor Sports Hall & Gym',
+    type: 'sports',
+    description:
+      'University sports complex indoor hall, gym, and basketball/tennis courts.',
+    lat: 7.305616,
+    lng: 5.138291,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000146',
+    name: 'FUTA Central Mosque',
+    type: 'worship',
+    description:
+      'Main campus mosque in the northern religious zone past Albert Ilemobade Library.',
+    lat: 7.30762,
+    lng: 5.133219,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000147',
+    name: 'The Chapel of Faith',
+    type: 'worship',
+    description:
+      'Interdenominational university Protestant chapel north of SOC and Library.',
+    lat: 7.306046,
+    lng: 5.133642,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000148',
+    name: 'St. Albert Catholic Church',
+    type: 'worship',
+    description:
+      'Catholic chaplaincy church in the northern religious area near Chapel of Faith.',
+    lat: 7.306431,
+    lng: 5.134534,
+    verification: unverifiedOsm,
+    updated_at: now,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000149',
+    name: 'Obanla / SUB Cafeteria & Food Court',
+    type: 'food',
+    description:
+      'Cluster of campus eateries and cafeterias around the Students’ Union Building & Obanla.',
+    lat: 7.304327,
+    lng: 5.139483,
+    verification: unverifiedOsm,
     updated_at: now,
   },
 ];

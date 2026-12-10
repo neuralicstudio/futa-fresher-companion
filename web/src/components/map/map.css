@@ -1295,3 +1295,16 @@
   font-weight: 700;
   text-align: center;
 }
+
+.geomap-directory-head {
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+
+.geomap-directory-count {
+  flex: 0 0 auto;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--muted);
+  white-space: nowrap;
+}
