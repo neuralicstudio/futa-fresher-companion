@@ -1,8 +1,10 @@
-// Building photos for FUTA's 10 schools (780x400 WebP banners in /images/faculty/).
+// Building photos for FUTA's 10 schools (800x450 16:9 WebP banners in /images/faculty/).
 export type FacultyPhoto = {
   src: string;
   alt: string;
 };
+
+export const FACULTY_PHOTO_SIZE = { width: 800, height: 450 } as const;
 
 export const FACULTY_PHOTOS: Record<string, FacultyPhoto> = {
   SAAT: {
@@ -50,3 +52,11 @@ export const FACULTY_PHOTOS: Record<string, FacultyPhoto> = {
     alt: 'School of Physical Sciences building',
   },
 };
+
+export function getFacultyPhoto(code?: string | null): FacultyPhoto | undefined {
+  const normalized = code?.trim().toUpperCase();
+  if (!normalized || !Object.prototype.hasOwnProperty.call(FACULTY_PHOTOS, normalized)) {
+    return undefined;
+  }
+  return FACULTY_PHOTOS[normalized];
+}

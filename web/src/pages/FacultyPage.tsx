@@ -12,7 +12,7 @@ import type {
 import { EmptyState, ErrorState, Loading, StaleNotice } from '../components/States';
 import VerifiedMeta from '../components/VerifiedMeta';
 import Icon from '../components/icons';
-import { FACULTY_PHOTOS } from '../lib/facultyPhotos';
+import { FACULTY_PHOTO_SIZE, getFacultyPhoto } from '../lib/facultyPhotos';
 import { useCollection, type Offline } from '../lib/useCollection';
 
 const readAllFaculties = (offline: Offline) => offline.listFaculties();
@@ -112,7 +112,7 @@ export default function FacultyPage() {
   const showLecturers = activeTab === 'all' || activeTab === 'lecturers';
   const showReps = activeTab === 'all' || activeTab === 'reps';
   const showTimetable = activeTab === 'all' || activeTab === 'timetable';
-  const facultyPhoto = faculty?.short_name ? FACULTY_PHOTOS[faculty.short_name] : undefined;
+  const facultyPhoto = getFacultyPhoto(faculty?.short_name);
 
   return (
     <div className="glass-page">
@@ -129,8 +129,8 @@ export default function FacultyPage() {
           <img
             src={facultyPhoto.src}
             alt={facultyPhoto.alt}
-            width={780}
-            height={400}
+            width={FACULTY_PHOTO_SIZE.width}
+            height={FACULTY_PHOTO_SIZE.height}
             decoding="async"
           />
           {faculty?.short_name && <span className="school-code">{faculty.short_name}</span>}

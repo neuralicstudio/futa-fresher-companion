@@ -5,7 +5,7 @@ import type { Department, Faculty } from '../api/types';
 import { EmptyState, ErrorState, Loading, StaleNotice } from '../components/States';
 import VerifiedMeta from '../components/VerifiedMeta';
 import Icon from '../components/icons';
-import { FACULTY_PHOTOS } from '../lib/facultyPhotos';
+import { FACULTY_PHOTO_SIZE, getFacultyPhoto } from '../lib/facultyPhotos';
 import { useCollection, type Offline } from '../lib/useCollection';
 
 const readFaculties = (offline: Offline) => offline.listFaculties();
@@ -140,7 +140,7 @@ export default function Academics() {
             );
           });
           const open = isExpanded(faculty.id, idx);
-          const photo = FACULTY_PHOTOS[code];
+          const photo = getFacultyPhoto(code);
 
           return (
             <li key={faculty.id} className="glass-card glass-card--faculty">
@@ -149,8 +149,8 @@ export default function Academics() {
                   <img
                     src={photo.src}
                     alt={photo.alt}
-                    width={780}
-                    height={400}
+                    width={FACULTY_PHOTO_SIZE.width}
+                    height={FACULTY_PHOTO_SIZE.height}
                     loading="lazy"
                     decoding="async"
                   />
