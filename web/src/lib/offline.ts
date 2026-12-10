@@ -4,6 +4,7 @@ import { apiGet } from '../api/client';
 import type {
   Announcement,
   Building,
+  ClassRep,
   Course,
   Department,
   Faculty,
@@ -11,7 +12,6 @@ import type {
   SyncResponse,
   TimetableEntry,
 } from '../api/types';
-import { sortByName } from './academicsView';
 import { COLLECTIONS, CURSOR_KEY, LAST_SYNC_KEY, runSync, type PageStore } from './sync';
 import { setSyncProgress } from './syncStatus';
 import { notExpired } from './visibility';
@@ -20,14 +20,14 @@ type Row = { id: string };
 type Meta = { key: string; value: string };
 
 class CompanionDB extends Dexie {
-  faculties!: Table<Row, string>;
-  departments!: Table<Row, string>;
-  lecturers!: Table<Row, string>;
-  courses!: Table<Row, string>;
-  class_reps!: Table<Row, string>;
-  buildings!: Table<Row, string>;
-  timetable_entries!: Table<Row, string>;
-  announcements!: Table<Row, string>;
+  faculties!: Table<Faculty, string>;
+  departments!: Table<Department, string>;
+  lecturers!: Table<Lecturer, string>;
+  courses!: Table<Course, string>;
+  class_reps!: Table<ClassRep, string>;
+  buildings!: Table<Building, string>;
+  timetable_entries!: Table<TimetableEntry, string>;
+  announcements!: Table<Announcement, string>;
   meta!: Table<Meta, string>;
 
   constructor() {
@@ -48,6 +48,29 @@ class CompanionDB extends Dexie {
 
 export const db = new CompanionDB();
 
+// Bump this when the fixture seed or the shape of a cached record changes, so
+// existing installs drop their stale cache and re-seed from scratch.
+const SEED_VERSION = '2026-10-13-futa-unverified-mocks';
+
+/**
+ * Force the next sync to be a full one when the seed version has moved on.
+ *
+ * Deliberately does NOT clear the tables: an offline user must keep the copy
+ * they already have. Dropping the saved `last_sync` and any cursor makes the
+ * next /sync start again from the first page with `full: true`, and the sync
+ * transaction is what actually replaces the rows.
+ */
+export async function ensureSeedFresh(): Promise<void> {
+  const current = await db.meta.get('seed_version');
+  if (current?.value === SEED_VERSION) return;
+
+  await db.transaction('rw', db.meta, async () => {
+    await db.meta.delete(LAST_SYNC_KEY);
+    await db.meta.delete(CURSOR_KEY);
+    await db.meta.put({ key: 'seed_version', value: SEED_VERSION });
+  });
+}
+
 // Each page is one transaction: its clears, rows, tombstones and cursor commit together,
 // so a crash mid-page leaves the cache as it was before that page.
 const dexieStore: PageStore = {
@@ -62,10 +85,11 @@ const dexieStore: PageStore = {
   async applyPage({ page, clear, cursor, lastSync }) {
     await db.transaction('rw', [...COLLECTIONS.map((c) => db[c]), db.meta], async () => {
       for (const name of COLLECTIONS) {
-        if (clear) await db[name].clear();
-        await db[name].bulkPut(page[name] as Row[]);
+        const table = db[name] as Table<Row, string>;
+        if (clear) await table.clear();
+        await table.bulkPut(page[name] as Row[]);
         const gone = page.deleted[name];
-        if (gone?.length) await db[name].bulkDelete(gone);
+        if (gone?.length) await table.bulkDelete(gone);
       }
       if (cursor) await db.meta.put({ key: CURSOR_KEY, value: cursor });
       else await db.meta.delete(CURSOR_KEY);
@@ -79,125 +103,104 @@ let inFlight: Promise<void> | null = null;
 
 /** Pull everything changed since the last sync, page by page, into IndexedDB. */
 export function syncReferenceData(): Promise<void> {
-  if (!inFlight) {
-    inFlight = runSync({
-      store: dexieStore,
-      fetchPage: (query, signal) => apiGet<SyncResponse>('/sync', query, signal),
-      onProgress: setSyncProgress,
-    }).finally(() => {
+  inFlight ??= ensureSeedFresh()
+    .then(() =>
+      runSync({
+        store: dexieStore,
+        fetchPage: (query, signal) => apiGet<SyncResponse>('/sync', query, signal),
+        onProgress: setSyncProgress,
+      }),
+    )
+    .then(() => {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('futa-sync-complete'));
+      }
+    })
+    .finally(() => {
       inFlight = null;
     });
-  }
   return inFlight;
 }
 
-/** Saved schools (faculties), A to Z. Reads the cache only, so it works offline. */
-export async function readFaculties(): Promise<Faculty[]> {
-  return sortByName((await db.faculties.toArray()) as Faculty[]);
+/** Screens and the shell often need the cache at the same time; this joins the same run. */
+export const syncOnce = (): Promise<void> => syncReferenceData();
+
+// Reads. Screens always come through here so they work offline.
+
+const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+
+export async function listFaculties(): Promise<Faculty[]> {
+  return (await db.faculties.toArray()).sort(byName);
 }
 
-/** One saved school, or undefined if it is not in the cache on this device. */
-export async function readFaculty(id: string): Promise<Faculty | undefined> {
-  return (await db.faculties.get(id)) as Faculty | undefined;
-}
-
-/** Saved departments of one school, A to Z. */
-export async function readDepartments(facultyId: string): Promise<Department[]> {
-  const rows = (await db.departments
-    .where('faculty_id')
-    .equals(facultyId)
-    .toArray()) as Department[];
-  return sortByName(rows);
-}
-
-/** Every saved department, for looking up names. Reads the cache only. */
-export async function readAllDepartments(): Promise<Department[]> {
-  return (await db.departments.toArray()) as Department[];
-}
-
-/** One saved department, or undefined if it is not in the cache. */
-export async function readDepartment(id: string): Promise<Department | undefined> {
-  return (await db.departments.get(id)) as Department | undefined;
-}
-
-/** Saved courses of one department. Sorting is done by the caller. */
-export async function readCourses(departmentId: string): Promise<Course[]> {
-  return (await db.courses.where('department_id').equals(departmentId).toArray()) as Course[];
-}
-
-/** Saved lecturers of one department. Sorting is done by the caller. */
-export async function readLecturers(departmentId: string): Promise<Lecturer[]> {
-  return (await db.lecturers
-    .where('department_id')
-    .equals(departmentId)
-    .toArray()) as Lecturer[];
-}
-
-/** Everything the department page needs, from the cache only. */
-export async function readDepartmentScreen(departmentId: string) {
-  const [department, courses, lecturers] = await Promise.all([
-    readDepartment(departmentId),
-    readCourses(departmentId),
-    readLecturers(departmentId),
-  ]);
-  return { department, courses, lecturers };
-}
-
-/** Saved timetable entries of one department, all levels. Filtering is done by the caller. */
-export async function readTimetable(departmentId: string): Promise<TimetableEntry[]> {
-  return (await db.timetable_entries
-    .where('department_id')
-    .equals(departmentId)
-    .toArray()) as TimetableEntry[];
-}
-
-/** Everything the timetable page needs, from the cache only. */
-export async function readTimetableScreen(departmentId: string) {
-  const [department, entries, courses] = await Promise.all([
-    readDepartment(departmentId),
-    readTimetable(departmentId),
-    readCourses(departmentId),
-  ]);
-  const buildingIds = [
-    ...new Set(entries.map((entry) => entry.venue_building_id).filter((id): id is string => !!id)),
-  ];
-  const buildings = (await db.buildings.bulkGet(buildingIds)).filter(
-    (building): building is Building => building !== undefined,
-  );
-  return { department, entries, courses, buildings };
-}
-
-/** Departments for the sign-up picker, A to Z, each with its school name. Cache only. */
-export async function readDepartmentChoices(): Promise<{ id: string; name: string; school: string }[]> {
-  const [departments, faculties] = await Promise.all([readAllDepartments(), readFaculties()]);
-  const schoolNames = new Map(faculties.map((faculty) => [faculty.id, faculty.name]));
-  return sortByName(
-    departments.map((department) => ({
-      id: department.id,
-      name: department.name,
-      school: schoolNames.get(department.faculty_id) ?? '',
-    })),
-  );
-}
-
-/** Schools and departments for the admin announcement pickers. Cache only. */
-export async function readComposerChoices() {
-  const [faculties, departments] = await Promise.all([readFaculties(), readAllDepartments()]);
-  return { faculties, departments };
-}
-
-/** Everything the Announcements screen needs, from the cache only. */
-export async function readAnnouncementsScreen() {
-  const [announcements, faculties, departments] = await Promise.all([
-    readCachedAnnouncements(),
-    readFaculties(),
-    readAllDepartments(),
-  ]);
-  return { announcements, faculties, departments };
+export async function listDepartments(facultyId?: string): Promise<Department[]> {
+  const rows = facultyId
+    ? await db.departments.where('faculty_id').equals(facultyId).toArray()
+    : await db.departments.toArray();
+  return rows.sort(byName);
 }
 
 /** Cached announcements that have not expired on this device. Expired rows stay stored. */
-export async function readCachedAnnouncements(): Promise<Announcement[]> {
+export async function listAnnouncements(): Promise<Announcement[]> {
   const rows = (await db.announcements.toArray()) as Announcement[];
-  return notExpired(rows, Date.now());
+  return notExpired(rows, Date.now()).sort((a, b) =>
+    b.published_at.localeCompare(a.published_at),
+  );
+}
+
+export async function listCourses(departmentId?: string, level?: number): Promise<Course[]> {
+  const rows = departmentId
+    ? await db.courses.where('department_id').equals(departmentId).toArray()
+    : await db.courses.toArray();
+  return rows
+    .filter((c) => !level || c.level === level)
+    .sort((a, b) => a.code.localeCompare(b.code));
+}
+
+export async function listLecturers(departmentId?: string): Promise<Lecturer[]> {
+  const rows = departmentId
+    ? await db.lecturers.where('department_id').equals(departmentId).toArray()
+    : await db.lecturers.toArray();
+  return rows.sort((a, b) => a.full_name.localeCompare(b.full_name));
+}
+
+export async function listClassReps(departmentId?: string, level?: number): Promise<ClassRep[]> {
+  const rows = departmentId
+    ? await db.class_reps.where('department_id').equals(departmentId).toArray()
+    : await db.class_reps.toArray();
+  return rows
+    .filter((r) => !level || r.level === level)
+    .sort((a, b) => a.level - b.level || a.full_name.localeCompare(b.full_name));
+}
+
+export async function listTimetable(
+  departmentId?: string,
+  level?: number,
+): Promise<TimetableEntry[]> {
+  const rows = departmentId
+    ? await db.timetable_entries.where('department_id').equals(departmentId).toArray()
+    : await db.timetable_entries.toArray();
+  return rows
+    .filter((t) => !level || t.level === level)
+    .sort((a, b) => a.day_of_week - b.day_of_week || a.start_time.localeCompare(b.start_time));
+}
+
+export async function listBuildings(): Promise<Building[]> {
+  return (await db.buildings.toArray()).sort(byName);
+}
+
+export async function getLastSyncTime(): Promise<string | null> {
+  const row = await db.meta.get(LAST_SYNC_KEY);
+  return row?.value ?? null;
+}
+
+export async function getFaculty(id: string): Promise<Faculty | undefined> {
+  return db.faculties.get(id);
+}
+
+export type CollectionName = (typeof COLLECTIONS)[number];
+
+/** True when we have nothing cached for this collection yet (empty-state vs stale-data). */
+export async function isCollectionEmpty(name: CollectionName): Promise<boolean> {
+  return (await db[name].count()) === 0;
 }

@@ -1,19 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useIsOnline } from '../lib/useCollection';
 
 export default function OfflineBanner() {
-  const [online, setOnline] = useState(navigator.onLine);
-
-  useEffect(() => {
-    const on = () => setOnline(true);
-    const off = () => setOnline(false);
-    window.addEventListener('online', on);
-    window.addEventListener('offline', off);
-    return () => {
-      window.removeEventListener('online', on);
-      window.removeEventListener('offline', off);
-    };
-  }, []);
+  const online = useIsOnline();
 
   if (online) return null;
-  return <div className="banner">You're offline. Showing saved information.</div>;
+  return <div className="banner" role="status">You&rsquo;re offline. Showing saved information.</div>;
 }

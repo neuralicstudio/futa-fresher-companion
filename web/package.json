@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "gen:api": "openapi-typescript ../docs/openapi.yaml -o src/api/schema.d.ts",
-    "check:bundle": "node scripts/check-bundle-size.mjs"
+    "check:bundle": "node scripts/check-bundle-size.mjs",
+    "build:single": "node scripts/build-single.mjs"
   },
   "dependencies": {
     "dexie": "^4.0.8",
