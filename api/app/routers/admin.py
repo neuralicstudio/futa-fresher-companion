@@ -175,13 +175,18 @@ def list_verify_queue(
     conn: DbConn,
     response: Response,
     entity_type: QueueEntityType | None = None,
+    q: Annotated[str | None, Query(max_length=100)] = None,
     cursor: Annotated[str | None, Query(max_length=512)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 25,
 ):
-    """Records waiting to be verified, inside the caller's own scope (decision 10)."""
+    """Records waiting to be verified, inside the caller's own scope (decision 10).
+
+    `q` searches them. It is personal (what an admin typed), so it is never logged: the access
+    log drops the query string of this route (app/access_log.py).
+    """
     # Private to this admin: no browser or shared cache may keep it.
     response.headers["Cache-Control"] = "no-store"
-    return list_queue(conn, admin, entity_type, cursor, limit)
+    return list_queue(conn, admin, entity_type, cursor, limit, q)
 
 
 def _nothing_to_change(stored: dict[str, Any], status: str, source: str | None) -> bool:

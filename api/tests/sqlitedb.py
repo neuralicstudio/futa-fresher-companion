@@ -8,10 +8,15 @@ python values into what SQLite stores (UUIDs and datetimes as text, same format 
 
 What it does NOT test: PostgreSQL itself (planner, uuid and timestamptz types, enum casts). The
 queue SQL was also run read-only against the Neon dev branch; see the pull request.
+
+Search (`q`) uses two PostgreSQL functions SQLite does not have. They are registered here:
+`strpos` (SQLite's instr) and `word_similarity`, a Python copy of pg_trgm's. To check that copy
+against the real function, run `python -m tests.check_word_similarity` (read-only, see there).
 """
 
 import re
 import sqlite3
+import struct
 import uuid
 from datetime import datetime, timezone
 
@@ -88,10 +93,91 @@ def from_db(column, value):
     return value
 
 
+# ----------------------------------------------------------------- pg_trgm's word_similarity
+#
+# A line-by-line copy of calc_word_similarity and iterate_word_similarity in PostgreSQL's
+# contrib/pg_trgm/trgm_op.c (non-strict word_similarity), so the tests run the same measure.
+
+
+def _float4(value: float) -> float:
+    """pg_trgm computes in float4 (single precision). Round to it as C would."""
+    return struct.unpack("f", struct.pack("f", value))[0]
+
+
+def trigrams(text: str) -> list[str]:
+    """pg_trgm's trigrams, in order, duplicates kept: each run of letters or digits, lowercased,
+    padded with two spaces in front and one behind, cut into every 3 characters."""
+    found = []
+    for word in re.findall(r"[^\W_]+", text.lower()):
+        padded = f"  {word} "
+        found += [padded[i : i + 3] for i in range(len(padded) - 2)]
+    return found
+
+
+def word_similarity(word: str | None, text: str | None) -> float | None:
+    """The greatest similarity between the trigrams of `word` and any run of `text`'s trigrams."""
+    if word is None or text is None:
+        return None  # SQL NULL in, NULL out, like the real function
+    in_word = set(trigrams(word))
+    text_trigrams = trigrams(text)
+    if not in_word or not text_trigrams:
+        return 0.0
+    word_count = len(in_word)  # ulen1
+
+    def similarity(common: int, run_count: int) -> float:  # CALCSML
+        return _float4(common / (word_count + run_count - common))
+
+    last_position: dict[str, int] = {}
+    run_count = 0  # ulen2: different trigrams in the run
+    common = 0  # count: of those, the ones in the word
+    lower = -1
+    best = 0.0
+    for i, trigram in enumerate(text_trigrams):
+        found = trigram in in_word
+        if lower >= 0 or found:
+            if last_position.get(trigram, -1) < 0:
+                run_count += 1
+                if found:
+                    common += 1
+            last_position[trigram] = i
+        if not found:
+            continue
+        upper = i
+        if lower == -1:
+            lower = i
+            run_count = 1
+        current = similarity(common, run_count)
+        # Try moving the start of the run right, for a greater similarity.
+        tmp_common, tmp_run_count, previous_lower = common, run_count, lower
+        for tmp_lower in range(lower, upper + 1):
+            tmp = similarity(tmp_common, tmp_run_count)
+            if tmp > current:
+                current, run_count, lower, common = tmp, tmp_run_count, tmp_lower, tmp_common
+            dropped = text_trigrams[tmp_lower]
+            if last_position.get(dropped, -1) == tmp_lower:
+                tmp_run_count -= 1
+                if dropped in in_word:
+                    tmp_common -= 1
+        best = max(best, current)
+        for tmp_lower in range(previous_lower, lower):
+            dropped = text_trigrams[tmp_lower]
+            if last_position.get(dropped, -1) == tmp_lower:
+                last_position[dropped] = -1
+    return best
+
+
+def _strpos(text: str | None, part: str | None) -> int | None:
+    if text is None or part is None:
+        return None
+    return text.find(part) + 1
+
+
 class SqliteDb:
     def __init__(self):
         # Sync routes run in a worker thread, so the connection must be usable from it.
         self.con = sqlite3.connect(":memory:", check_same_thread=False)
+        self.con.create_function("word_similarity", 2, word_similarity, deterministic=True)
+        self.con.create_function("strpos", 2, _strpos, deterministic=True)
         for statement in SCHEMA:
             self.con.execute(statement)
         self.queries = []
