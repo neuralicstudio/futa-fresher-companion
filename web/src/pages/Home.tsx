@@ -1,10 +1,12 @@
 // Owner: Frontend. Home dashboard: quick actions + latest campus updates from offline cache.
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { Announcement, Faculty } from '../api/types';
+import { apiGet, hasToken } from '../api/client';
+import type { Announcement, Faculty, User } from '../api/types';
 import { EmptyState, ErrorState, Loading, StaleNotice } from '../components/States';
 import VerifiedMeta from '../components/VerifiedMeta';
 import Icon, { type IconName } from '../components/icons';
+import { rankHomeUpdates } from '../lib/homeUpdates';
 import { useCollection, useIsOnline, type Offline } from '../lib/useCollection';
 import { useSyncView } from '../lib/syncStatus';
 
@@ -84,6 +86,20 @@ export default function Home() {
   const { progress } = useSyncView();
   const isSyncing = progress.running;
   const [lastSync, setLastSync] = useState<string | null>(null);
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+
+  useEffect(() => {
+    if (!hasToken()) return;
+    let alive = true;
+    apiGet<User>('/auth/me')
+      .then((user) => {
+        if (alive) setCurrentUser(user);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -117,12 +133,16 @@ export default function Home() {
 
   function scopeLabel(a: Announcement): { text: string; variant: 'maroon' | 'gold' } {
     if (a.scope === 'university') return { text: 'UNIVERSITY', variant: 'maroon' };
+    if (a.scope === 'sug') return { text: 'SUG', variant: 'gold' };
     if (a.scope === 'faculty' && a.faculty_id) {
       const fac = faculties.items.find((f) => f.id === a.faculty_id);
       return { text: fac?.short_name ?? 'SCHOOL', variant: 'gold' };
     }
+    if (a.scope === 'department') return { text: 'DEPARTMENT', variant: 'gold' };
     return { text: a.scope.toUpperCase(), variant: 'gold' };
   }
+
+  const featuredUpdates = rankHomeUpdates(items, currentUser, 3);
 
   return (
     <div className="glass-page">
@@ -209,7 +229,7 @@ export default function Home() {
         )}
 
         <ul className="glass-list">
-          {items.slice(0, 3).map((a) => {
+          {featuredUpdates.map((a) => {
             const badge = scopeLabel(a);
             return (
               <li key={a.id} className="glass-card">

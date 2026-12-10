@@ -16,6 +16,7 @@ import type {
 } from '../api/types';
 
 const now = new Date().toISOString();
+const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
 const unverifiedMock = { status: 'unverified' as const, source: 'UI Mock Fixture (Pending Official CSV Import)' };
 const unverifiedHod = { status: 'unverified' as const, source: 'Sample HOD Noticeboard (Unverified)' };
 const unverifiedSug = { status: 'unverified' as const, source: 'Sample SUG Circular (Unverified)' };
@@ -916,23 +917,23 @@ export const timetableEntries: TimetableEntry[] = [
 export const announcements: Announcement[] = [
   {
     id: '00000000-0000-4000-8000-000000000201',
-    title: '100L Biometric & ICT Registration Schedule',
-    body: 'All newly admitted 100L and Direct Entry students should report to the Computer Resource Centre (CRC) with their clearance slip and student ID print-out between 8:30 AM and 3:00 PM.',
+    title: '100L Clearance, Medical & CRC Biometric Screening Schedule',
+    body: 'Newly admitted 100L and Direct Entry freshers should complete Academic Affairs clearance at the Senate Building, medical screening at the University Health Centre, and biometric capture at the Computer Resource Centre (CRC) between 8:30 AM and 3:00 PM with admission letter and O-Level printouts.',
     scope: 'university',
     author_id: '00000000-0000-4000-8000-000000000301',
-    published_at: now,
+    published_at: hoursAgo(2),
     verification: unverifiedMock,
-    updated_at: now,
+    updated_at: hoursAgo(2),
   },
   {
-    id: '00000000-0000-4000-8000-000000000202',
-    title: 'SESE, SIMME & SOC Orientation Briefing at T.I. Francis Auditorium',
-    body: 'Dean of Students and Faculty Officers will address all 100L Engineering and Computing freshers on course registration, CGPA calculation, and laboratory safety.',
+    id: '00000000-0000-4000-8000-000000000204',
+    title: 'First Semester Course Registration & Add/Drop Portal Window',
+    body: 'Complete First Semester course registration on the student portal within the 15–24 credit unit limit before the Add/Drop window closes, then print your course form for your Level Adviser and HOD sign-off.',
     scope: 'university',
     author_id: '00000000-0000-4000-8000-000000000301',
-    published_at: now,
-    verification: unverifiedSug,
-    updated_at: now,
+    published_at: hoursAgo(5),
+    verification: unverifiedMock,
+    updated_at: hoursAgo(5),
   },
   {
     id: '00000000-0000-4000-8000-000000000203',
@@ -941,8 +942,48 @@ export const announcements: Announcement[] = [
     scope: 'department',
     department_id: CSC_ID,
     author_id: '00000000-0000-4000-8000-000000000301',
-    published_at: now,
+    published_at: hoursAgo(12),
     verification: unverifiedHod,
-    updated_at: now,
+    updated_at: hoursAgo(12),
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000205',
+    title: 'Official Campus Shuttle Routes, Stops & Regulated Fares',
+    body: 'Campus shuttles operate from South Gate and North Gate to Senate Building, Albert Ilemobade Library, ETF, and Obakekere. Check the SUG regulated fare chart at main bus stops before boarding and report overcharging at the SUB.',
+    scope: 'sug',
+    author_id: '00000000-0000-4000-8000-000000000301',
+    published_at: hoursAgo(24),
+    verification: unverifiedSug,
+    updated_at: hoursAgo(24),
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000206',
+    title: 'Albert Ilemobade Library Card Activation & Orientation',
+    body: '100L students can visit the Albert Ilemobade Library registration desk behind CRC for library card capture, e-resource portal activation, and a briefing on reading room study hours.',
+    scope: 'university',
+    author_id: '00000000-0000-4000-8000-000000000301',
+    published_at: hoursAgo(48),
+    verification: unverifiedMock,
+    updated_at: hoursAgo(48),
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000207',
+    title: 'Hostel Allocation, Hall Check-in & Campus Safety Advisory',
+    body: 'Freshers assigned to Abiola, Akindeko, Jibowu, Adeniyi, or Jadesola halls must complete Student Affairs clearance before hall check-in. Verify accommodation receipts only through official portal channels and save campus security contacts.',
+    scope: 'sug',
+    author_id: '00000000-0000-4000-8000-000000000301',
+    published_at: hoursAgo(72),
+    verification: unverifiedSug,
+    updated_at: hoursAgo(72),
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000202',
+    title: 'SESE, SIMME & SOC Orientation Briefing at T.I. Francis Auditorium',
+    body: 'Dean of Students and Faculty Officers will address all 100L Engineering and Computing freshers on course registration, CGPA calculation, and laboratory safety.',
+    scope: 'university',
+    author_id: '00000000-0000-4000-8000-000000000301',
+    published_at: hoursAgo(96),
+    verification: unverifiedSug,
+    updated_at: hoursAgo(96),
   },
 ];
