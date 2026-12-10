@@ -11,6 +11,15 @@ import { useSyncView } from '../lib/syncStatus';
 const readAnnouncements = (offline: Offline) => offline.listAnnouncements();
 const readFaculties = (offline: Offline) => offline.listFaculties();
 
+export const HOME_HERO_GATE = {
+  srcSmall: '/images/gate-360.webp',
+  srcLarge: '/images/gate-577.webp',
+  width: 577,
+  height: 368,
+  alt: 'FUTA South Gate main entrance arch in Akure',
+  caption: 'FUTA South Gate · Akure',
+} as const;
+
 const QUICK_ACTIONS: {
   to: string;
   title: string;
@@ -117,37 +126,53 @@ export default function Home() {
 
   return (
     <div className="glass-page">
-      <header className="home-hero">
-        <p className="home-hero__eyebrow">FUTA · FIRST WEEK</p>
-        <h1 className="home-hero__title">Welcome, Fresher.</h1>
-        <div className="home-hero__actions">
-          <Link className="home-map-cta" to="/map">
-            <Icon name="map" />
-            Open campus map
-            <span className="home-map-cta__chev">
-              <Icon name="chevron" />
-            </span>
-          </Link>
-          <button
-            type="button"
-            className="home-sync-pill"
-            onClick={handleSync}
-            title={
-              !isOnline
-                ? 'Saved campus data is available offline'
+      <header className="home-hero home-hero--photo">
+        <figure className="home-hero__media">
+          <picture>
+            <source media="(max-width: 560px)" srcSet={HOME_HERO_GATE.srcSmall} type="image/webp" />
+            <img
+              src={HOME_HERO_GATE.srcLarge}
+              alt={HOME_HERO_GATE.alt}
+              width={HOME_HERO_GATE.width}
+              height={HOME_HERO_GATE.height}
+              fetchPriority="high"
+              decoding="async"
+            />
+          </picture>
+          <figcaption className="home-hero__caption">{HOME_HERO_GATE.caption}</figcaption>
+        </figure>
+        <div className="home-hero__content">
+          <p className="home-hero__eyebrow">FUTA · FIRST WEEK</p>
+          <h1 className="home-hero__title">Welcome, Fresher.</h1>
+          <div className="home-hero__actions">
+            <Link className="home-map-cta" to="/map">
+              <Icon name="map" />
+              Open campus map
+              <span className="home-map-cta__chev">
+                <Icon name="chevron" />
+              </span>
+            </Link>
+            <button
+              type="button"
+              className="home-sync-pill"
+              onClick={handleSync}
+              title={
+                !isOnline
+                  ? 'Saved campus data is available offline'
+                  : isSyncing
+                    ? 'Saving the latest campus data'
+                    : 'Tap to sync the latest campus data'
+              }
+              aria-busy={isSyncing}
+            >
+              <span className={`home-sync-pill__dot${isOnline ? '' : ' is-offline'}`} />
+              {!isOnline
+                ? 'Offline mode'
                 : isSyncing
-                  ? 'Saving the latest campus data'
-                  : 'Tap to sync the latest campus data'
-            }
-            aria-busy={isSyncing}
-          >
-            <span className={`home-sync-pill__dot${isOnline ? '' : ' is-offline'}`} />
-            {!isOnline
-              ? 'Offline mode'
-              : isSyncing
-                ? 'Syncing…'
-                : formatLastSync(lastSync)}
-          </button>
+                  ? 'Syncing…'
+                  : formatLastSync(lastSync)}
+            </button>
+          </div>
         </div>
       </header>
 
