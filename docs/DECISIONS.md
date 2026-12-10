@@ -160,8 +160,12 @@
     Order: score (best first), then `created_at`, `entity_type`, `id`. The cutoffs and weights are
     starting values, to be tuned in the backend PR against the 163 collected building names. The
     tests keep `abiola`, `compting`, `lecture theatre`, `CRC` and `mosque` working.
-  - **Paging.** The cursor also holds the last record's score and the normalised words, so a cursor
-    made with another `q` is 422, like one made with another `entity_type`.
+  - **Paging.** The cursor also holds the last record's score and a short fingerprint of the
+    normalised words (a 16-byte SHA-256 digest), not the words themselves, so a cursor made with
+    another `q` is 422, like one made with another `entity_type`. Why a fingerprint: the cursor
+    stays under the contract's 512-character limit whatever was typed (a 100-character `q` in
+    Yoruba letters with tone marks would not fit as text), and what the admin typed is not copied
+    into a URL value.
   - **Counts.** With `q`, `counts` and `total` count the matches of every kind (the tabs can show
     "Courses (4)" while searching), still ignoring `entity_type` and `cursor`. The Admin Home badge
     calls without `q`, so it still shows everything waiting.
