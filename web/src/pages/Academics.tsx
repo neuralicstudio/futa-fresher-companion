@@ -5,35 +5,11 @@ import type { Department, Faculty } from '../api/types';
 import { EmptyState, ErrorState, Loading, StaleNotice } from '../components/States';
 import VerifiedMeta from '../components/VerifiedMeta';
 import Icon from '../components/icons';
+import { FACULTY_PHOTOS } from '../lib/facultyPhotos';
 import { useCollection, type Offline } from '../lib/useCollection';
 
 const readFaculties = (offline: Offline) => offline.listFaculties();
 const readDepartments = (offline: Offline) => offline.listDepartments();
-
-// Only the school photos that have been supplied are used. Other schools keep a
-// typographic code tile so the list never pretends to have a building photo.
-const FACULTY_PHOTOS: Record<string, { src: string; alt: string }> = {
-  SOC: {
-    src: '/images/faculty/soc.webp',
-    alt: 'School of Computing building',
-  },
-  SESE: {
-    src: '/images/faculty/sese.webp',
-    alt: 'School of Electrical and Systems Engineering building',
-  },
-  SIMME: {
-    src: '/images/faculty/simme.webp',
-    alt: 'School of Infrastructural, Minerals and Manufacturing Engineering building',
-  },
-  SET: {
-    src: '/images/faculty/set.webp',
-    alt: 'School of Environmental Technology building',
-  },
-  SPS: {
-    src: '/images/faculty/sps.webp',
-    alt: 'School of Physical Sciences building',
-  },
-};
 
 function initials(name: string): string {
   const words = name.replace(/^Sample\s+/i, '').split(/\s+/).filter(Boolean);
