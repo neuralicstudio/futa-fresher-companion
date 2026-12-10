@@ -36,6 +36,9 @@ describe('service worker matchers (run in an empty scope, like dist/sw.js)', () 
     expect(publicApi(at('/api/v1/auth/login'))).toBe(false);
     expect(publicApi(at('/api/v1/auth/me'))).toBe(false);
     expect(publicApi(at('/api/v1/admin/verify'))).toBe(false);
+    // Search words in the URL must never land in the service worker's cache (decision 10).
+    expect(publicApi(at('/api/v1/admin/verify/queue?q=crc&cursor=abc'))).toBe(false);
+    expect(isAnnouncementsRequest(at('/api/v1/admin/verify/queue?q=crc'))).toBe(false);
     expect(publicApi(at('/api/v1/sync?limit=500'))).toBe(false);
   });
 

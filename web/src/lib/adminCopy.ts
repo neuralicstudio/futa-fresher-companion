@@ -84,6 +84,19 @@ export const COPY = {
     verifyBusy: 'The server dey busy. Try again small.',
     serverSays: 'Server say: {message}',
     sessionEnded: 'Your session don end. Log in again to verify.',
+    // NEW: search (q). The words show on screen only; they are never stored.
+    searchLabel: 'Search the queue',
+    searchPlaceholder: 'Search name, place or source',
+    clearSearch: 'Clear search',
+    searching: 'Dey search…',
+    searchCount: '{n} match',
+    searchOffline:
+      'You dey offline, so we no fit search now. Na the last list be this. We go search once network come back.',
+    searchFailed: 'We no fit search now. Try again.',
+    noMatchTitle: 'Omo, nothing match o!',
+    noMatchBody:
+      'We search “{q}” well well, even check under the table. Nothing show. Check the spelling or try another word.',
+    noMatchOtherKinds: 'Nothing for this tab, but {n} match “{q}” for other tabs. Check All.',
   },
   // Chip words for where an announcement goes (COPY.md chips: University, SUG, School, Department).
   scopes: {

@@ -7,6 +7,7 @@ import {
   lecturers,
   timetableEntries,
 } from '../mocks/fixtures';
+import { COPY } from '../lib/adminCopy';
 import { ApiError, type Query } from './client';
 import type {
   AnnouncementCreate,
@@ -213,11 +214,22 @@ function mockQueueItems(): VerifyQueueItem[] {
 }
 
 // Same rules as the API: oldest first (here: the list order), cursor and limit, counts for all kinds.
+// With q: every word must be inside the card's text (name, school, department, kind, source).
+// A simple copy of decision 10: no typo matching, and name matches first instead of a score.
+// A cursor made with other words is 422, as on the server.
 function mockQueue(query: Query | undefined): VerifyQueue {
-  const all = mockQueueItems();
+  const words = String(query?.q ?? '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 6);
+  if (String(query?.q ?? '').length > 100) throw mockError(422, 'Unprocessable Content');
+  const all = rankByName(mockQueueItems().filter((item) => matchesAll(item, words)), words);
   const kind = query?.entity_type as VerifiableEntityType | undefined;
   const matching = kind ? all.filter((item) => item.entity_type === kind) : all;
-  const start = query?.cursor ? Number(String(query.cursor).replace('mock:', '')) : 0;
+  const searched = words.join(' ');
+  let start = 0;
+  if (query?.cursor) {
+    const [, offset, madeFor] = String(query.cursor).split(':');
+    if (madeFor !== tag(searched)) throw mockError(422, 'Invalid cursor');
+    start = Number(offset);
+  }
   const size = Number(query?.limit ?? 25);
   const end = start + size;
   const counts = Object.fromEntries(
@@ -225,10 +237,42 @@ function mockQueue(query: Query | undefined): VerifyQueue {
   ) as VerifyQueue['counts'];
   return {
     items: matching.slice(start, end),
-    next_cursor: end < matching.length ? `mock:${end}` : null,
+    next_cursor: end < matching.length ? `mock:${end}:${tag(searched)}` : null,
     counts,
     total: all.length,
   };
+}
+
+function searchText(item: VerifyQueueItem): string {
+  const kind = COPY.kinds[item.entity_type];
+  return [
+    item.belongs_to.faculty?.name,
+    item.belongs_to.department?.name,
+    kind.one,
+    kind.many,
+    item.source,
+  ]
+    .join(' ')
+    .toLowerCase();
+}
+
+function matchesAll(item: VerifyQueueItem, words: string[]): boolean {
+  const text = `${item.name.toLowerCase()} ${searchText(item)}`;
+  return words.every((word) => text.includes(word));
+}
+
+function rankByName(items: VerifyQueueItem[], words: string[]): VerifyQueueItem[] {
+  if (words.length === 0) return items;
+  const inName = (item: VerifyQueueItem) =>
+    words.every((word) => item.name.toLowerCase().includes(word)) ? 0 : 1;
+  return [...items].sort((a, b) => inName(a) - inName(b)); // stable: list order within each
+}
+
+/** A short tag for the words, so a mock cursor knows which search it belongs to. */
+function tag(words: string): string {
+  let hash = 0;
+  for (const ch of words) hash = (hash * 31 + ch.charCodeAt(0)) | 0;
+  return (hash >>> 0).toString(36);
 }
 
 // Like the API: a source is needed to verify. Nothing is stored except for this page load.
