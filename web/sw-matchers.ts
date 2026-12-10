@@ -21,3 +21,9 @@ export function isCacheablePublicApi({ url }: { url: URL }): boolean {
     !url.pathname.startsWith(api + 'sync')
   );
 }
+
+/** Full-resolution Sabi map photos: cached progressively on demand instead of at install. */
+export function isMapPhotoRequest({ url }: { url: URL }): boolean {
+  const prefix = '/images/sabi/full/';
+  return url.pathname.startsWith(prefix);
+}

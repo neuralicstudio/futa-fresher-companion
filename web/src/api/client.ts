@@ -1,14 +1,16 @@
-import { tokenStore } from '../lib/session';
-
 const BASE = (import.meta.env.VITE_API_URL ?? '') + '/api/v1';
-const USE_MOCKS = import.meta.env.VITE_USE_MOCKS === 'true';
+export const USE_MOCKS = import.meta.env.VITE_USE_MOCKS === 'true';
+const TOKEN_KEY = 'futa_token';
+const ROLE_KEY = 'futa_role';
+const NAME_KEY = 'futa_name';
+
+/** Roles the contract allows to publish and verify. */
+const ADMIN_ROLES = ['department_admin', 'faculty_admin', 'sug', 'super_admin'];
 
 export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
-    /** Seconds to wait before trying again, from the Retry-After header, when the server sent one. */
-    public retryAfter?: number,
   ) {
     super(message);
   }
@@ -16,72 +18,77 @@ export class ApiError extends Error {
 
 export type Query = Record<string, string | number | boolean | undefined>;
 
-export interface RequestOptions {
-  query?: Query;
-  body?: unknown;
-  signal?: AbortSignal;
-  /** Send the signed-in user's token. Only for endpoints that need one. Off by default. */
-  auth?: boolean;
+export function setToken(token: string | null) {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* storage unavailable */
+  }
 }
 
-type UnauthorizedListener = () => void;
-const unauthorizedListeners = new Set<UnauthorizedListener>();
-
-/** Called when an authenticated request gets a 401. The token has already been cleared. */
-export function onUnauthorized(listener: UnauthorizedListener): () => void {
-  unauthorizedListeners.add(listener);
-  return () => {
-    unauthorizedListeners.delete(listener);
-  };
+function getToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
 }
 
-function parseRetryAfter(value: string | null): number | undefined {
-  return value && /^\d+$/.test(value) ? Number(value) : undefined;
+function readItem(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
 }
 
-/** The longest we wait before the one retry of a busy (503) read. */
-const MAX_RETRY_WAIT_SECONDS = 6;
-
-function pause(seconds: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) return reject(new DOMException('Aborted', 'AbortError'));
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(new DOMException('Aborted', 'AbortError'));
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve();
-    }, seconds * 1000);
-    signal?.addEventListener('abort', onAbort, { once: true });
-  });
+function writeItem(key: string, value: string | null) {
+  try {
+    if (value) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
+  } catch {
+    /* storage unavailable */
+  }
 }
 
-export async function request<T>(method: string, path: string, opts: RequestOptions = {}): Promise<T> {
+/**
+ * Remember who is signed in, so a reload keeps the role without re-fetching.
+ * The token itself is managed by setToken().
+ */
+export function setSession(user: { role: string; full_name?: string } | null) {
+  writeItem(ROLE_KEY, user?.role ?? null);
+  writeItem(NAME_KEY, user?.full_name ?? null);
+}
+
+export function getRole(): string | null {
+  return readItem(ROLE_KEY);
+}
+
+/**
+ * Guard for admin screens. The server is the real authority (bearerAuth + role
+ * checks on /admin/*); this only stops the UI from rendering for someone who
+ * cannot use it.
+ */
+export function isAdmin(): boolean {
+  return hasToken() && ADMIN_ROLES.includes(getRole() ?? '');
+}
+
+/** True when we are holding a token, so a request to /auth/me is worth making. */
+export function hasToken(): boolean {
+  return getToken() !== null;
+}
+
+export async function request<T>(
+  method: string,
+  path: string,
+  opts: { query?: Query; body?: unknown; signal?: AbortSignal } = {},
+): Promise<T> {
   if (USE_MOCKS) {
     const { mockRequest } = await import('./mock');
     return (await mockRequest(method, path, opts.query, opts.body)) as T;
   }
 
-  try {
-    return await send<T>(method, path, opts);
-  } catch (error) {
-    // A busy server (503 with Retry-After) gets one more try, for reads only. A write is never
-    // repeated by itself: if the first one did get through, a retry would post it twice.
-    if (
-      method.toUpperCase() === 'GET' &&
-      error instanceof ApiError &&
-      error.status === 503 &&
-      error.retryAfter !== undefined
-    ) {
-      await pause(Math.min(error.retryAfter, MAX_RETRY_WAIT_SECONDS), opts.signal);
-      return send<T>(method, path, opts);
-    }
-    throw error;
-  }
-}
-
-async function send<T>(method: string, path: string, opts: RequestOptions): Promise<T> {
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(opts.query ?? {})) {
     if (v !== undefined) params.set(k, String(v));
@@ -90,10 +97,8 @@ async function send<T>(method: string, path: string, opts: RequestOptions): Prom
 
   const headers: Record<string, string> = {};
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
-  if (opts.auth) {
-    const token = tokenStore.get();
-    if (token) headers.Authorization = `Bearer ${token}`;
-  }
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
 
   const res = await fetch(`${BASE}${path}${qs ? `?${qs}` : ''}`, {
     method,
@@ -103,11 +108,6 @@ async function send<T>(method: string, path: string, opts: RequestOptions): Prom
   });
 
   if (!res.ok) {
-    if (res.status === 401 && opts.auth) {
-      // The token is no longer valid (expired, deactivated or revoked).
-      tokenStore.clear();
-      unauthorizedListeners.forEach((listener) => listener());
-    }
     let detail = res.statusText;
     try {
       const data = await res.json();
@@ -115,14 +115,11 @@ async function send<T>(method: string, path: string, opts: RequestOptions): Prom
     } catch {
       /* non-JSON error body */
     }
-    throw new ApiError(res.status, detail, parseRetryAfter(res.headers.get('Retry-After')));
+    throw new ApiError(res.status, detail);
   }
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
 
-// Public by default: these never send a token.
 export const apiGet = <T>(path: string, query?: Query, signal?: AbortSignal) =>
   request<T>('GET', path, { query, signal });
-
-export const apiPost = <T>(path: string, body?: unknown, opts: { auth?: boolean } = {}) =>
-  request<T>('POST', path, { body, auth: opts.auth });
+export const apiPost = <T>(path: string, body?: unknown) => request<T>('POST', path, { body });

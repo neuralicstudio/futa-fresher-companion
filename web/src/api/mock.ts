@@ -1,36 +1,15 @@
 import {
   announcements,
   buildings,
+  classReps,
   courses,
   departments,
   faculties,
   lecturers,
   timetableEntries,
 } from '../mocks/fixtures';
+import type { LoginRequest, RegisterRequest, User } from './types';
 import { ApiError, type Query } from './client';
-import type {
-  AnnouncementCreate,
-  UserRole,
-  VerifiableEntityType,
-  VerifyQueue,
-  VerifyQueueItem,
-  VerifyRequest,
-} from './types';
-
-// A sample account for mock mode only. It is a student unless VITE_MOCK_ROLE says otherwise,
-// so the admin screens can be tried without a backend. Scoped roles get the first sample
-// faculty and department.
-const MOCK_ROLE = (import.meta.env.VITE_MOCK_ROLE || 'student') as UserRole;
-const mockUser = {
-  id: '00000000-0000-4000-8000-0000000000ff',
-  full_name: 'Sample Student',
-  email: 'sample.student@example.com',
-  role: MOCK_ROLE,
-  matric_no: null,
-  department_id: MOCK_ROLE === 'department_admin' ? departments[0].id : null,
-  faculty_id: MOCK_ROLE === 'faculty_admin' ? faculties[0].id : null,
-  level: null,
-};
 
 // Rows per /sync page in mock mode. 0 (the default) returns everything in one page.
 // Set VITE_MOCK_SYNC_PAGE_SIZE to a small number to test paging without the backend.
@@ -53,29 +32,173 @@ export async function mockRequest(
   query?: Query,
   body?: unknown,
 ): Promise<unknown> {
-  await new Promise((r) => setTimeout(r, 150)); // feel like a real network
+  // Sync pages are requested in a loop; a delay there would make a large first sync crawl.
+  if (path !== '/sync') await new Promise((r) => setTimeout(r, 150)); // feel like a real network
   const key = `${method} ${path}`;
 
   switch (key) {
     case 'GET /faculties':
       return faculties;
-    case 'GET /campus/buildings':
-      return buildings;
+    case 'GET /departments':
+      return query?.faculty_id
+        ? departments.filter((d) => d.faculty_id === query.faculty_id)
+        : departments;
+    case 'GET /lecturers': {
+      let result = lecturers;
+      if (query?.department_id) {
+        result = result.filter((l) => l.department_id === query.department_id);
+      }
+      if (query?.q) {
+        const needle = String(query.q).toLowerCase();
+        result = result.filter(
+          (l) =>
+            l.full_name.toLowerCase().includes(needle) ||
+            l.specialization?.toLowerCase().includes(needle) ||
+            l.office_location?.toLowerCase().includes(needle),
+        );
+      }
+      return result;
+    }
+    case 'GET /courses':
+      return courses.filter(
+        (c) =>
+          (!query?.department_id || c.department_id === query.department_id) &&
+          (!query?.level || c.level === Number(query.level)),
+      );
+    case 'GET /class-reps':
+      return classReps.filter(
+        (r) =>
+          (!query?.department_id || r.department_id === query.department_id) &&
+          (!query?.level || r.level === Number(query.level)),
+      );
+    case 'GET /timetable':
+      return timetableEntries.filter(
+        (t) =>
+          (!query?.department_id || t.department_id === query.department_id) &&
+          (!query?.level || t.level === Number(query.level)),
+      );
+    case 'GET /campus/buildings': {
+      let result = buildings;
+      if (query?.type) {
+        result = result.filter((b) => b.type === query.type);
+      }
+      if (query?.q) {
+        const needle = String(query.q).toLowerCase();
+        result = result.filter(
+          (b) =>
+            b.name.toLowerCase().includes(needle) ||
+            b.description?.toLowerCase().includes(needle),
+        );
+      }
+      return result;
+    }
+    case 'GET /campus/route': {
+      const toBldg = buildings.find((b) => b.id === query?.to_building_id);
+      const fromLat = Number(query?.from_lat ?? 7.3011);
+      const fromLng = Number(query?.from_lng ?? 5.1366);
+      const toLat = toBldg ? toBldg.lat : 7.3028;
+      const toLng = toBldg ? toBldg.lng : 5.1374;
+      const dLat = (toLat - fromLat) * 111000;
+      const dLng = (toLng - fromLng) * 110000;
+      const dist = Math.max(50, Math.round(Math.sqrt(dLat * dLat + dLng * dLng)));
+      const duration = Math.max(60, Math.round(dist / 1.3));
+      return {
+        distance_m: dist,
+        duration_s: duration,
+        geometry: {
+          type: 'LineString',
+          coordinates: [
+            [fromLng, fromLat],
+            [(fromLng + toLng) / 2, (fromLat + toLat) / 2],
+            [toLng, toLat],
+          ],
+        },
+      };
+    }
     case 'GET /announcements':
       return announcements;
-    case 'POST /announcements':
-      return mockPublish(body as AnnouncementCreate);
-    case 'GET /admin/verify/queue':
-      return mockQueue(query);
-    case 'POST /admin/verify':
-      return mockVerify(body as VerifyRequest);
-    case 'POST /auth/login':
-      // Mock only: any password works, and the token is not a real one.
-      return { access_token: 'mock-token-not-real', token_type: 'bearer', expires_in: 604800 };
-    case 'POST /auth/register':
-      return mockUser;
+    case 'POST /announcements': {
+      const input = body as {
+        title: string;
+        body: string;
+        scope: 'university' | 'faculty' | 'department';
+        faculty_id?: string | null;
+        department_id?: string | null;
+      };
+      if (!input.title || !input.body) {
+        throw new ApiError(422, 'Title and message body are required.');
+      }
+      const created = {
+        id: `00000000-0000-4000-8000-${String(Date.now()).slice(-12)}`,
+        title: input.title,
+        body: input.body,
+        scope: input.scope ?? 'department',
+        faculty_id: input.faculty_id ?? null,
+        department_id: input.department_id ?? null,
+        author_id: '00000000-0000-4000-8000-000000000301',
+        published_at: new Date().toISOString(),
+        verification: { status: 'verified' as const, source: 'Admin Portal' },
+        updated_at: new Date().toISOString(),
+      };
+      announcements.unshift(created);
+      return created;
+    }
+    case 'POST /admin/verify': {
+      const req = body as {
+        entity_type: string;
+        entity_id: string;
+        status: 'unverified' | 'verified' | 'outdated';
+        source?: string | null;
+      };
+      const collections: Record<string, Array<{ id: string; verification: unknown; updated_at: string }>> = {
+        faculties,
+        departments,
+        lecturers,
+        courses,
+        class_reps: classReps,
+        buildings,
+        timetable_entries: timetableEntries,
+        announcements,
+      };
+      const list = collections[req.entity_type];
+      const item = list?.find((x) => x.id === req.entity_id);
+      if (item) {
+        item.verification = {
+          status: req.status,
+          source: req.source ?? 'Admin Verified',
+          verified_at: new Date().toISOString(),
+        };
+        item.updated_at = new Date().toISOString();
+      }
+      return { ok: true };
+    }
+    case 'POST /auth/login': {
+      const { email, password } = body as LoginRequest;
+      if (!email || !password) throw new ApiError(422, 'Email and password are required.');
+      if (!email.includes('@')) throw new ApiError(401, 'Email or password is wrong.');
+      if (!currentMockUser || currentMockUser.email !== email) {
+        currentMockUser = sampleUser({ full_name: email.split('@')[0] || 'Student', email });
+      }
+      return { access_token: 'sample-token-not-a-real-jwt', token_type: 'bearer', expires_in: 3600 };
+    }
+    case 'POST /auth/register': {
+      const input = body as RegisterRequest;
+      if (!input.full_name || input.full_name.length < 2)
+        throw new ApiError(422, 'Enter your full name.');
+      if (!input.email?.includes('@')) throw new ApiError(422, 'Enter a valid email address.');
+      if (!input.password || input.password.length < 8)
+        throw new ApiError(422, 'Password must be at least 8 characters.');
+      currentMockUser = sampleUser(input);
+      return currentMockUser;
+    }
     case 'GET /auth/me':
-      return mockUser;
+      return (
+        currentMockUser ??
+        sampleUser({
+          full_name: 'Sample Student',
+          email: 'sample.student@example.edu.ng',
+        })
+      );
     case 'GET /sync':
       return mockSync(query);
     default:
@@ -83,24 +206,36 @@ export async function mockRequest(
   }
 }
 
-// Echoes the new announcement back, shaped like the API's 201. Nothing is stored.
-function mockPublish(input: AnnouncementCreate) {
-  const now = new Date().toISOString();
-  return {
-    id: crypto.randomUUID(),
-    title: input.title,
-    body: input.body,
-    scope: input.scope,
-    faculty_id: input.scope === 'faculty' ? (input.faculty_id ?? null) : null,
-    department_id: input.scope === 'department' ? (input.department_id ?? null) : null,
-    author_id: mockUser.id,
-    published_at: now,
-    expires_at: input.expires_at ?? null,
-    verification: { status: 'unverified' as const, source: 'sample data' },
-    updated_at: now,
-  };
+let currentMockUser: User | null = null;
+
+// Mock-only: lets you open the staff screens while VITE_USE_MOCKS=true.
+// Sign in as "admin@..." (or "admin.something@...") for a staff role; anything else is a student.
+function mockRole(email: string): User['role'] {
+  const local = email.split('@')[0]?.toLowerCase() ?? '';
+  return local === 'admin' || local.startsWith('admin.') ? 'department_admin' : 'student';
 }
 
+function sampleUser(input: {
+  full_name: string;
+  email: string;
+  matric_no?: string | null;
+  department_id?: string | null;
+  level?: number | null;
+}): User {
+  const dept = input.department_id
+    ? departments.find((d) => d.id === input.department_id)
+    : undefined;
+  return {
+    id: '00000000-0000-4000-8000-000000000301',
+    full_name: input.full_name,
+    email: input.email,
+    role: mockRole(input.email),
+    matric_no: input.matric_no ?? null,
+    department_id: input.department_id ?? null,
+    faculty_id: dept?.faculty_id ?? null,
+    level: input.level ?? null,
+  };
+}
 // Same rules as the API: rows in collection order, then in list order, cut into pages.
 // The cursor is only an offset here, which is enough for mock data.
 function mockSync(query: Query | undefined) {
@@ -109,7 +244,7 @@ function mockSync(query: Query | undefined) {
     departments,
     lecturers,
     courses,
-    class_reps: [],
+    class_reps: classReps,
     buildings,
     timetable_entries: timetableEntries,
     announcements,
@@ -131,117 +266,4 @@ function mockSync(query: Query | undefined) {
     ...page,
     deleted: {},
   };
-}
-
-// ----------------------------------------------------------------- the verify queue (mock only)
-// The sample records that are not verified, plus a run of extra sample courses so "Show more" has
-// something to load. Scope is not applied: every mock admin sees the whole sample queue.
-const QUEUE_KINDS: VerifiableEntityType[] = [
-  'faculties',
-  'departments',
-  'lecturers',
-  'courses',
-  'class_reps',
-  'buildings',
-  'timetable_entries',
-  'announcements',
-];
-const verifiedInMock = new Map<string, string>();
-
-function queueItem(
-  entity_type: VerifiableEntityType,
-  id: string,
-  name: string,
-  source: string | null = 'sample data',
-  belongs_to: VerifyQueueItem['belongs_to'] = { faculty: null, department: null },
-): VerifyQueueItem {
-  return { entity_type, id, name, belongs_to, source, created_at: now(), updated_at: now() };
-}
-
-function now() {
-  return new Date().toISOString();
-}
-
-function mockQueueItems(): VerifyQueueItem[] {
-  const facultyRef = (id: string | null) => {
-    const faculty = faculties.find((f) => f.id === id);
-    return faculty ? { id: faculty.id, name: faculty.name } : null;
-  };
-  const departmentRef = (id: string | null) => {
-    const department = departments.find((d) => d.id === id);
-    return department ? { id: department.id, name: department.name } : null;
-  };
-  const inDepartment = (id: string): VerifyQueueItem['belongs_to'] => ({
-    department: departmentRef(id),
-    faculty: facultyRef(departments.find((d) => d.id === id)?.faculty_id ?? null),
-  });
-  const items: VerifyQueueItem[] = [
-    ...faculties.map((f) => queueItem('faculties', f.id, f.name)),
-    ...departments.map((d) =>
-      queueItem('departments', d.id, d.name, 'sample data', {
-        faculty: facultyRef(d.faculty_id),
-        department: null,
-      }),
-    ),
-    ...lecturers.map((l) =>
-      queueItem('lecturers', l.id, l.full_name, 'sample data', inDepartment(l.department_id)),
-    ),
-    ...courses.map((c) =>
-      queueItem('courses', c.id, `${c.code} ${c.title}`, 'sample data', inDepartment(c.department_id)),
-    ),
-    ...buildings.map((b) => queueItem('buildings', b.id, b.name, null)),
-    ...announcements.map((a) =>
-      queueItem('announcements', a.id, a.title, 'sample data', {
-        faculty: null,
-        department: null,
-        scope: a.scope,
-      }),
-    ),
-  ];
-  for (let i = 1; i <= 30; i++) {
-    items.push(
-      queueItem(
-        'courses',
-        `00000000-0000-4000-8000-0000000009${String(i).padStart(2, '0')}`,
-        `SMP${100 + i} Extra sample course ${i}`,
-        i % 3 === 0 ? null : 'sample data',
-        inDepartment(departments[0].id),
-      ),
-    );
-  }
-  return items.filter((item) => !verifiedInMock.has(item.id));
-}
-
-// Same rules as the API: oldest first (here: the list order), cursor and limit, counts for all kinds.
-function mockQueue(query: Query | undefined): VerifyQueue {
-  const all = mockQueueItems();
-  const kind = query?.entity_type as VerifiableEntityType | undefined;
-  const matching = kind ? all.filter((item) => item.entity_type === kind) : all;
-  const start = query?.cursor ? Number(String(query.cursor).replace('mock:', '')) : 0;
-  const size = Number(query?.limit ?? 25);
-  const end = start + size;
-  const counts = Object.fromEntries(
-    QUEUE_KINDS.map((k) => [k, all.filter((item) => item.entity_type === k).length]),
-  ) as VerifyQueue['counts'];
-  return {
-    items: matching.slice(start, end),
-    next_cursor: end < matching.length ? `mock:${end}` : null,
-    counts,
-    total: all.length,
-  };
-}
-
-// Like the API: a source is needed to verify. Nothing is stored except for this page load.
-function mockVerify(input: VerifyRequest): undefined {
-  const known = mockQueueItems().find((item) => item.id === input.entity_id);
-  if (!known) throw mockError(404, 'Record not found');
-  if (input.status === 'verified' && !(input.source ?? '').trim()) {
-    throw mockError(422, 'A record needs a source before it can be verified. Send a source.');
-  }
-  verifiedInMock.set(input.entity_id, input.source ?? '');
-  return undefined;
-}
-
-function mockError(status: number, message: string) {
-  return new ApiError(status, message);
 }
